@@ -1,0 +1,57 @@
+# TalkDak — Roadmap
+
+## Phase 0 — Foundations (started 2026-12-23)
+
+- [x] Name locked: TalkDak টকডাক; availability screen (domain/GitHub/Play/web)
+- [ ] Domain registration (owner money decision): talkdak.app, then .com
+- [ ] Trademark formal searches: BD DPDT + India IP India, classes 9 + 38
+- [x] Public repo, AGPL-3.0, README (bn+en), architecture, preset model
+- [ ] CI: build + unit tests + lint on every push
+- [ ] Design system: warm SyncOps emerald/navy, Bangla typography, elder mode
+- [ ] Provider preset verification matrix filled for Bangla Call first
+- [ ] Credit/collaboration conversation with NoxSIP author (no code copied)
+
+## Phase 1 — MVP dialer (the Bluetooth release)
+
+P0 in order:
+
+1. Bluetooth call audio: route picker by device name, auto-route, hold/swap-safe
+2. Audio routing honesty: proximity, network-switch survival, AEC, per-route volume
+3. Multi-account, TLS+SRTP mandatory, Opus/G.722/G.711
+4. Bangla-first onboarding: pick provider → number + password → done; QR provisioning
+5. Contacts + call log; optional default-dialer role with SIM1/SIM2/SIP chooser
+6. Incoming that rings: background registration, per-OEM battery guidance,
+   "why didn't it ring" diagnostics
+7. Encrypted backup/restore; Keystore-encrypted credentials
+
+Done = owner-verified real call + mid-call Bluetooth switch + screen-off ring.
+
+## Phase 2 — Reliability
+
+OEM ring engineering, FCM + UnifiedPush flavours, NAT diagnostics
+(STUN/TURN/ICE), elder mode, accessibility pass.
+
+## Phase 3 — Parity
+
+Transfer (blind/attended), conference, BLF/presence, voicemail MWI,
+consent-first call recording, spam/scam shield for unknown 096 callers.
+
+## Phase 4 — Distribution
+
+Play Store (permissions declaration), F-Droid, website, Bangla provider
+setup guides as the content engine.
+
+## Phase 5 — Ecosystem
+
+Non-exclusive provider partnerships (preset + guides, disclosed, never
+per-minute revenue), iOS evaluation (PushKit credential question decided
+honestly then).
+
+## Phase 6 — Desktop (owner decision 2026-12-23)
+
+TalkDak for PC: Windows, macOS, Linux. Native shell on the same Linphone
+core (not a web wrapper — no gateway server, no custody), shared provider
+presets and security policy, tray + global hotkey + click-to-call,
+headset/Bluetooth picker by name, credentials in OS keychain. Shell
+choice (Compose Desktop first candidate) decided with evidence at build
+time. Android MVP ships first; desktop never delays it.
