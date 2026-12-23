@@ -1,0 +1,30 @@
+{
+ "schema": 2,
+ "bundle_version": "2026.12.23-1",
+ "countries": [
+  {
+   "code": "BD",
+   "name_en": "Bangladesh",
+   "name_local": "বাংলাদেশ",
+   "file": "bd.json",
+   "providers": 16,
+   "status": "building"
+  },
+  {
+   "code": "IN",
+   "name_en": "India",
+   "name_local": "भारत",
+   "file": "in.json",
+   "providers": 0,
+   "status": "planned"
+  },
+  {
+   "code": "GLOBAL",
+   "name_en": "Global SIP / Office PBX",
+   "name_local": "Global",
+   "file": "global.json",
+   "providers": 0,
+   "status": "planned"
+  }
+ ]
+}

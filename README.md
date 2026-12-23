@@ -27,8 +27,11 @@ TalkDak একটি ফ্রি, ওপেন-সোর্স SIP ডায়
   mandatory, with no silent fallback to cleartext.
 - **Bluetooth done right.** In-call route picker — earpiece, speaker, wired,
   and each Bluetooth headset by name — is a headline feature, not an afterthought.
-- **Bangla-first.** Bangla and English UI, provider presets for Bangladeshi
-  IPTSP services, designed for dual-SIM and 2GB-RAM phones.
+- **Bangla-first.** Bangla and English UI, designed for dual-SIM and
+  2GB-RAM phones.
+- **Provider presets by country.** Pick your country, pick your provider,
+  enter number + password — done. Accounts sit beside your SIMs in the
+  call chooser. Bangladesh complete first, then India, then global.
 
 ## Why
 

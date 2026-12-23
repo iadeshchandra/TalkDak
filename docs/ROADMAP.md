@@ -18,7 +18,9 @@ P0 in order:
 1. Bluetooth call audio: route picker by device name, auto-route, hold/swap-safe
 2. Audio routing honesty: proximity, network-switch survival, AEC, per-route volume
 3. Multi-account, TLS+SRTP mandatory, Opus/G.722/G.711
-4. Bangla-first onboarding: pick provider → number + password → done; QR provisioning
+4. Bangla-first onboarding: country → provider → number + password → done
+   (full preset system: docs/PRESET-SYSTEM.md); QR provisioning, prefix
+   auto-detect, connect test in plain language, accounts beside SIM1/SIM2
 5. Contacts + call log; optional default-dialer role with SIM1/SIM2/SIP chooser
 6. Incoming that rings: background registration, per-OEM battery guidance,
    "why didn't it ring" diagnostics
