@@ -7,8 +7,8 @@
 - [ ] Trademark formal searches: BD DPDT + India IP India, classes 9 + 38
 - [x] Public repo, AGPL-3.0, README (bn+en), architecture, preset model
 - [ ] CI: build + unit tests + lint on every push
-- [ ] Design system: warm SyncOps emerald/navy, Bangla typography, elder mode
-- [ ] Provider preset verification matrix filled for Bangla Call first
+- [x] Design system: warm SyncOps emerald/navy, Bangla typography, elder mode (docs/DESIGN.md + data/design-tokens.json)
+- [ ] Provider preset verification: Bangla Call candidate sip.sarkercommunication.com UDP 5060 from public evidence, owner confirmation owed
 - [ ] Credit/collaboration conversation with NoxSIP author (no code copied)
 
 ## Phase 1 — MVP dialer (the Bluetooth release)

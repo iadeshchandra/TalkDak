@@ -1,0 +1,67 @@
+# TalkDak — Design system (Phase 0)
+
+Warm SyncOps, Bangla-first, elder-honest. A dialer people trust with their
+mother's number: premium feel, floor-proof on 2GB Android, dignity in every
+screen. Honest UI only — no fake scores, no invented status. If a call is
+not encrypted, the screen says so plainly.
+
+## Colour
+
+House canon adapted warm for voice:
+
+| Token | Value | Job |
+|---|---|---|
+| navy-950 | #020617 | App background, deep surfaces |
+| navy-900 | #0B1226 | Cards, sheets |
+| navy-800 | #131C38 | Raised controls, dialpad keys |
+| emerald-400 | #34D399 | Primary action, call button, live/online |
+| emerald-600 | #059669 | Pressed states, light-mode primary |
+| amber-400 | #FBBF24 | Warnings that must be seen (unencrypted, UDP) |
+| red-500 | #EF4444 | End call, destructive, blocked |
+| ink-50 | #F8FAFC | Primary text on navy |
+| ink-400 | #94A3B8 | Secondary text on navy |
+
+Rules: emerald means go/live/done, never decoration. Amber is reserved for
+honesty warnings. Call button is always emerald; end-call always red; the
+two never swap or blend. Contrast AA minimum, AAA for dialpad numerals.
+
+Light theme mirrors the same tokens on warm off-white (#FAF9F6), navy text,
+emerald-600 primary. Both themes ship; dark is the flagship look.
+
+## Type
+
+- Bangla first: Noto Sans Bengali (system) for bn UI, tested at elder sizes.
+- Latin: Inter. Numbers and SIP addresses: JetBrains Mono where alignment
+  matters (dialpad uses Inter tabular figures, large).
+- Bangla numerals (০১২৩৪৫৬৭৮৯) as a user option, never forced.
+- Minimum body 16sp, dialpad numerals 28sp+, elder mode scales to 130%
+  without breaking layout. TalkBack labels in the user's language.
+
+## Shape and motion
+
+- Radius: 16dp cards, 999dp call controls, 12dp inputs. One rhythm everywhere.
+- Touch targets 56dp minimum on call controls, 48dp elsewhere. Gloves-and-
+  grandmother test: if an elder cannot hit it first try, it is too small.
+- Motion: 150–250ms, ease-out, only to explain state (route switch, ring).
+  No decorative animation on the call screen. Reduced-motion honoured.
+- Sheets and pickers render through a body-level portal equivalent —
+  never trapped inside a header or card (house law from SyncOps/Sanatani).
+
+## Signature screens (Phase 1 targets)
+
+1. **Dialpad**: huge numerals, provider chip showing which account will
+   call (Bangla Call 09649…), SIM1/SIM2/SIP chooser one tap away, emerald
+   call button. T9 search in Bangla and English.
+2. **In-call**: caller name huge, route picker as first-class row —
+   earpiece / speaker / wired / each Bluetooth headset **by name** —
+   encryption state stated in plain words, mute/hold/keypad in reach.
+3. **Onboarding**: pick provider (logo-less honest list, Bangla names),
+   enter number + password, done. No account creation with us, ever.
+4. **Diagnostics**: "why didn't it ring" in plain Bangla — registration
+   state, battery-optimisation status per OEM, last error translated.
+
+## Icon direction
+
+Wordmark টকডাক with a call-arc mark: the ড carries a sound arc, emerald on
+navy. No generic green phone glyph borrowed from stock dialers. Vector
+master first, then adaptive icon + monochrome themed variant.

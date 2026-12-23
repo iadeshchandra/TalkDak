@@ -6,7 +6,7 @@ field is verified against a real account or the provider's own documentation.
 
 | Provider | Prefix | SIP domain/server | Transport | Codecs | Verified how | Status |
 |---|---|---|---|---|---|---|
-| Bangla Call (Sarkar Communication) | 09649 | — | — | — | Owner account (current NoxSIP user) | First to verify |
+| Bangla Call (Sarker Communication) | 09649 | candidate: sip.sarkercommunication.com | candidate: UDP 5060 | — | Public screenshot evidence 2026-12-04 (CallerX walkthrough showing that SIP account online; community setup post showing port 5060/UDP) — NOT yet verified | Candidate only; owner NoxSIP settings confirm next |
 | Alaap (BTCL) | 09696 / 09697 | — | — | — | Provider docs / test account | Queued |
 | Brilliant Connect (Intercloud) | 09638 | — | — | — | Provider docs / test account | Queued |
 | Kotha (BDCOM) | 09666 | — | — | — | Provider docs / test account | Queued |
@@ -22,3 +22,16 @@ Notes:
 - Recharge/balance: deep link to the provider only. TalkDak holds no money.
 - Copy never markets bypass or grey routes. IPTSP licence rules belong to the
   provider; TalkDak copy must not encourage violating them.
+
+## Candidate evidence log
+
+- 2026-12-23: public Facebook walkthrough of another dialer (2026-12-04)
+  shows a Bangla Call SIP account `sip.sarkercommunication.com` online, and a
+  community setup post (2026-06-14) shows port 5060 with UDP transport.
+  Recorded as **candidate, unverified**: `providers.json` stays null until
+  the owner's own NoxSIP account settings (server/domain, port, transport —
+  never the password) confirm it. Note the provider spells it **Sarker**
+  Communication in its domain/privacy policy.
+- If UDP-only is confirmed, the preset ships with the explicit
+  unencrypted-signalling warning; TalkDak never silently downgrades, and
+  TLS availability gets asked of the provider directly.
