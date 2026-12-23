@@ -9,9 +9,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate provider presets JSON
-        run: python3 -m json.tool data/providers.json > /dev/null
+        run: |
+          for f in data/providers/*.json data/design-tokens.json; do
+            python3 -m json.tool "$f" > /dev/null || exit 1
+          done
       - name: Check required foundation files
         run: |
           for f in README.md LICENSE CONTRIBUTING.md SECURITY.md docs/ARCHITECTURE.md docs/ROADMAP.md; do
             test -s "$f" || { echo "missing $f"; exit 1; }
           done
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Unit tests
+        run: gradle :app:testPlayDebugUnitTest --stacktrace
+      - name: Assemble debug APKs (play + foss)
+        run: gradle :app:assemblePlayDebug :app:assembleFossDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: talkdak-debug-apks
+          path: app/build/outputs/apk/**/debug/*.apk
