@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TalkDak টকডাক</string>
+    <string name="dial_hint">Number / নম্বর</string>
+    <string name="call">Call / কল করুন</string>
+    <string name="add_account">Add SIP account / SIP অ্যাকাউন্ট যোগ করুন</string>
+    <string name="choose_country">Choose country / দেশ বাছুন</string>
+    <string name="choose_provider">Choose provider / প্রোভাইডার বাছুন</string>
+    <string name="login_number">IP number / আইপি নম্বর</string>
+    <string name="login_password">Password / পাসওয়ার্ড</string>
+    <string name="connect">Connect / সংযোগ করুন</string>
+    <string name="not_listed">My provider is not listed / আমার প্রোভাইডার তালিকায় নেই</string>
+    <string name="no_account_yet">No SIP account yet / এখনো SIP অ্যাকাউন্ট নেই</string>
+    <string name="settings_unconfirmed">Settings being confirmed / সেটিংস যাচাই চলছে</string>
+    <string name="unencrypted_warning">This provider uses unencrypted UDP. Calls will not be encrypted. / এই প্রোভাইডার এনক্রিপশন ছাড়া UDP ব্যবহার করে। কল এনক্রিপ্ট হবে না।</string>
+</resources>

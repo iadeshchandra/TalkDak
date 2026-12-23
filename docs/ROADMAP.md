@@ -11,7 +11,12 @@
 - [ ] Provider preset verification: Bangla Call candidate sip.sarkercommunication.com UDP 5060 from public evidence, owner confirmation owed
 - [ ] Credit/collaboration conversation with NoxSIP author (no code copied)
 
-## Phase 1 — MVP dialer (the Bluetooth release)
+## Phase 1 — MVP dialer (the Bluetooth release) — STARTED 2026-12-24
+
+Scaffold landed locally: Gradle/Compose project, preset loader, dialpad +
+country→provider→login UI, Linphone engine wrapper, unit tests
+(docs/PHASE1-BUILD.md). Not compiled/device-proven yet — CI + owner phone
+proof owed. Checkboxes below stay open until proven.
 
 P0 in order:
 
