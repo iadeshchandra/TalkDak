@@ -131,7 +131,7 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         val result = when (state) {
             SdkRegistrationState.Ok -> ConnectResult(
                 id, RegistrationState.ONLINE, PlainMessages.registrationOnline(provider))
-            SdkRegistrationState.Progress -> ConnectResult(
+            SdkRegistrationState.Progress, SdkRegistrationState.Refreshing -> ConnectResult(
                 id, RegistrationState.REGISTERING, PlainMessages.registering(provider))
             SdkRegistrationState.Failed -> ConnectResult(
                 id, RegistrationState.FAILED, PlainMessages.registrationFailed(message))
@@ -150,7 +150,8 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         userPickedRoute = false
         val address = Factory.instance()
             .createAddress("sip:$number@${config.domain}") ?: return false
-        val params = c.createCallParams(null)
+        // SDK 5.5: createCallParams returns CallParams? — null means no call.
+        val params = c.createCallParams(null) ?: return false
         params.account = account
         // TLS accounts: SRTP mandatory. UDP provider: media stays cleartext
         // and the UI says so in amber — honest, never silent.
@@ -172,7 +173,7 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         val c = core ?: return false
         val call = c.currentCall ?: return false
         val config = currentCallState.accountId?.let { configs[it] }
-        val params = c.createCallParams(call)
+        val params = c.createCallParams(call) ?: return false
         params.mediaEncryption =
             if (config?.transport?.lowercase() == "tls") MediaEncryption.SRTP
             else MediaEncryption.None
