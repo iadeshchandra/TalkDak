@@ -1,3 +1,4 @@
+import java.util.Base64
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -20,6 +21,24 @@ android {
     productFlavors {
         create("play") { dimension = "distribution" } // FCM push later
         create("foss") { dimension = "distribution"; applicationIdSuffix = ".foss" } // UnifiedPush/background, F-Droid-clean
+    }
+    signingConfigs {
+        // Pinned shared DEBUG key (public, debug-only): every CI APK updates
+        // in place on test phones instead of "app wasn't installed" from a
+        // fresh per-run debug key. Never used for release/Play signing.
+        getByName("debug") {
+            val b64 = rootProject.file("debug.keystore.b64")
+            if (b64.exists()) {
+                val ks = layout.buildDirectory.file("debug.keystore").get().asFile
+                ks.parentFile.mkdirs()
+                ks.writeBytes(Base64.getMimeDecoder().decode(b64.readText()))
+                storeFile = ks
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                storeType = "PKCS12"
+            }
+        }
     }
     buildTypes {
         release { isMinifyEnabled = false } // enable after first device proof; keep stack traces honest
