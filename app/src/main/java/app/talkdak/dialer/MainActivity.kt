@@ -517,6 +517,7 @@ private fun SettingsScreen(
     var blockInput by remember { mutableStateOf("") }
     var vmInput by remember { mutableStateOf(voicemailNumber) }
     var ringLabel by remember { mutableStateOf(ringtoneLabel) }
+    val context = LocalContext.current
     val ringtoneLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()) { result ->
         val uri: Uri? = result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
@@ -527,7 +528,6 @@ private fun SettingsScreen(
             ringLabel = label; onRingtone(uri.toString(), label)
         }
     }
-    val context = LocalContext.current
     var backupPassword by remember { mutableStateOf("") }
     var backupNotice by remember { mutableStateOf("") }
     var pendingEnvelope by remember { mutableStateOf<String?>(null) }
@@ -1041,35 +1041,22 @@ private fun DialpadScreen(
         keys.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 row.forEach { (k, sub) ->
-                    val source = rememberPressSource()
-                    Surface(shape = CircleShape, color = Navy800,
-                        interactionSource = source,
-                        modifier = Modifier.size(76.dp).pressScale(source)
-                            .combinedClickable(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    number += k
-                                },
-                                onLongClick = {
-                                    // Speed dial 2-9 = favourites in order; 1 = voicemail.
-                                    val target = when {
-                                        k == "1" && voicemailNumber.isNotBlank() -> voicemailNumber
-                                        else -> Parity.speedDialNumber(speedDial, k)
-                                    }
-                                    if (target != null) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onCall(target, route)
-                                    }
-                                })
-                            .semantics { contentDescription = "Key $k" }) {
-                        Column(Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center) {
-                            Text(k, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Ink50)
-                            if (sub.isNotEmpty()) Text(sub, fontSize = 10.sp, color = Ink400,
-                                fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    DialKey(k, sub,
+                        onPress = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            number += k
+                        },
+                        onLongPress = {
+                            // Speed dial 2-9 = favourites in order; 1 = voicemail.
+                            val target = when {
+                                k == "1" && voicemailNumber.isNotBlank() -> voicemailNumber
+                                else -> Parity.speedDialNumber(speedDial, k)
+                            }
+                            if (target != null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onCall(target, route)
+                            }
+                        })
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -1107,6 +1094,30 @@ private fun DialpadScreen(
                 "Add an account first for SIP calls (Accounts tab). SIM calls work now."),
                 color = Amber400, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+/** One dialpad key. Own @Composable so press-scale/Surface never sit
+ *  inside a destructuring forEach lambda (CI #16 compile failure). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DialKey(key: String, sub: String, onPress: () -> Unit, onLongPress: () -> Unit) {
+    val source = rememberPressSource()
+    Surface(shape = CircleShape, color = Navy800,
+        modifier = Modifier.size(76.dp).pressScale(source)
+            .combinedClickable(
+                interactionSource = source,
+                indication = null,
+                onClick = onPress,
+                onLongClick = onLongPress)
+            .semantics { contentDescription = "Key $key" }) {
+        Column(Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Text(key, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Ink50)
+            if (sub.isNotEmpty()) Text(sub, fontSize = 10.sp, color = Ink400,
+                fontWeight = FontWeight.Bold)
         }
     }
 }
