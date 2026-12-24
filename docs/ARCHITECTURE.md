@@ -39,7 +39,7 @@ recorded reason in this file.
 - `data/` — accounts and presets. SIP/TURN passwords AES-256-GCM with
   Android Keystore key, decrypted in memory only. `allowBackup=false`.
   Encrypted export/import with PBKDF2-derived key.
-- `ui/` — Compose screens, Bangla-first strings (bn + en, hi next),
+- `ui/` — Compose screens, English-first strings (en default, bn second, hi next),
   elder-mode tokens, TalkBack-complete.
 
 ## Provider presets

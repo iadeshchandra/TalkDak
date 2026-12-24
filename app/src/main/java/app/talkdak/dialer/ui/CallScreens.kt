@@ -51,9 +51,14 @@ fun InCallScreen(
     onHold: (Boolean) -> Unit,
     onDtmf: (Char) -> Unit,
     onHangUp: () -> Unit,
+    onTransfer: (String) -> Boolean = { false },
+    onConference: () -> Boolean = { false },
 ) {
     var showKeypad by remember { mutableStateOf(false) }
     var showRoutes by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
+    var transferNumber by remember { mutableStateOf("") }
+    var actionNotice by remember { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(state.phase) { onRefreshRoutes() }
 
@@ -97,6 +102,16 @@ fun InCallScreen(
             FilterChip(selected = showKeypad, onClick = { showKeypad = !showKeypad },
                 label = { Text("Keypad / কিপ্যাড") }, modifier = Modifier.height(52.dp))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilterChip(selected = false, onClick = { showTransfer = true },
+                label = { Text("Transfer / পাঠান") }, modifier = Modifier.height(52.dp))
+            FilterChip(selected = false, onClick = {
+                    actionNotice = if (onConference()) "Conference started / কনফারেন্স শুরু"
+                        else "Conference needs 2 calls / কনফারেন্সে ২টি কল লাগবে"
+                },
+                label = { Text("Conference / কনফারেন্স") }, modifier = Modifier.height(52.dp))
+        }
+        if (actionNotice.isNotBlank()) Text(actionNotice, color = Amber400)
         if (showKeypad) {
             Spacer(Modifier.height(14.dp))
             listOf("123", "456", "789", "*0#").forEach { row ->
@@ -128,6 +143,31 @@ fun InCallScreen(
         }
     }
 
+    if (showTransfer) {
+        AlertDialog(
+            onDismissRequest = { showTransfer = false },
+            title = { Text("Transfer call / কল পাঠান") },
+            text = {
+                Column {
+                    Text("The other person will be connected to this number. / অপরজন এই নম্বরে যুক্ত হবেন।",
+                        color = Ink400)
+                    OutlinedTextField(transferNumber, { transferNumber = it },
+                        label = { Text("Number / নম্বর") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    actionNotice = if (onTransfer(transferNumber.filter { it.isDigit() || it == '+' }))
+                        "Transferring… / পাঠানো হচ্ছে…"
+                        else "Transfer failed — provider may not allow it. / পাঠানো যায়নি।"
+                    showTransfer = false
+                }, enabled = transferNumber.isNotBlank()) { Text("Transfer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTransfer = false }) { Text("Cancel / বাতিল") }
+            },
+        )
+    }
     if (showRoutes) {
         AlertDialog(
             onDismissRequest = { showRoutes = false },
@@ -219,19 +259,37 @@ fun IncomingCallScreen(state: CallUiState, onAnswer: () -> Unit, onDecline: () -
 /** Own SIP call log: cards, identity every row, warm empty state. */
 @Composable
 fun CallLogScreen(entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(Parity.LogFilter.ALL) }
+    val shown = entries.filter {
+        Parity.logMatches(it.status, it.incoming, filter) &&
+            (query.isBlank() || it.remoteNumber.contains(query) ||
+                it.accountLabel.contains(query, ignoreCase = true))
+    }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Back / পেছনে") }
             Text("Call log / কল লগ", fontSize = 24.sp,
                 fontWeight = FontWeight.Bold, color = Ink50)
         }
-        if (entries.isEmpty()) {
+        OutlinedTextField(query, { query = it },
+            label = { Text("Search log / লগ খুঁজুন") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(vertical = 8.dp)) {
+            listOf(Parity.LogFilter.ALL to "All", Parity.LogFilter.MISSED to "Missed",
+                Parity.LogFilter.INCOMING to "Incoming",
+                Parity.LogFilter.OUTGOING to "Outgoing").forEach { (f, label) ->
+                FilterChip(selected = filter == f, onClick = { filter = f },
+                    label = { Text(label) })
+            }
+        }
+        if (shown.isEmpty()) {
             EmptyState("No calls yet / এখনো কোনো কল নেই",
                 "Your TalkDak calls will live here, each with its account. / আপনার কল এখানে থাকবে, অ্যাকাউন্টসহ।")
         }
         val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(entries) { e ->
+            items(shown) { e ->
                 Surface(onClick = { onCallBack(e.remoteNumber) },
                     shape = RoundedCornerShape(16.dp), color = Navy900,
                     modifier = Modifier.fillMaxWidth()) {

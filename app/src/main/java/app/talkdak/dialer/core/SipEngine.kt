@@ -56,6 +56,8 @@ data class CallUiState(
 interface SipEngineListener {
     fun onRegistration(result: ConnectResult)
     fun onCallState(state: CallUiState)
+    /** Voicemail MWI from provider NOTIFY; count 0 = none. Default no-op. */
+    fun onVoicemail(accountId: String, newMessages: Int) {}
 }
 
 /** The only surface UI talks to. Linphone specifics stay behind this. */
@@ -73,6 +75,12 @@ interface SipEngine {
     fun setMuted(muted: Boolean)
     fun setHeld(held: Boolean): Boolean
     fun sendDtmf(digit: Char)
+    /** Blind transfer current call to a number (SIP REFER). */
+    fun transfer(number: String): Boolean
+    /** Merge all current calls into a local conference. */
+    fun conferenceAll(): Boolean
+    /** Off = second incoming gets busy instead of waiting. */
+    fun setCallWaiting(enabled: Boolean)
     /** Earpiece/speaker/wired/each Bluetooth headset BY NAME (P0). */
     fun audioRoutes(): List<AudioRoute>
     fun setAudioRoute(routeId: String): Boolean

@@ -1,6 +1,6 @@
 # TalkDak — Design system (Phase 0)
 
-Warm SyncOps, Bangla-first, elder-honest. A dialer people trust with their
+Warm SyncOps, English-first (Bangla second), elder-honest. A dialer people trust with their
 mother's number: premium feel, floor-proof on 2GB Android, dignity in every
 screen. Honest UI only — no fake scores, no invented status. If a call is
 not encrypted, the screen says so plainly.
@@ -30,8 +30,14 @@ emerald-600 primary. Both themes ship; dark is the flagship look.
 
 ## Type
 
-- Bangla first: Noto Sans Bengali (system) for bn UI, tested at elder sizes.
-- Latin: Inter. Numbers and SIP addresses: JetBrains Mono where alignment
+- **Language law (owner 2026-12-24): English first, Bangla second.**
+  Most people do not want Bangla first. Default UI language is English;
+  Bangla is a full one-tap option (welcome chips + Settings, order
+  English | বাংলা). Bilingual labels read EN primary, BN secondary;
+  welcome promise English large, Bangla smaller beneath. Provider and
+  country names English first, local name second. Errors English first,
+  Bangla second. Elder/Bangla users are never more than one tap away.
+- Latin: Inter. Bangla: Noto Sans Bengali (system), tested at elder sizes. Numbers and SIP addresses: JetBrains Mono where alignment
   matters (dialpad uses Inter tabular figures, large).
 - Bangla numerals (০১২৩৪৫৬৭৮৯) as a user option, never forced.
 - Minimum body 16sp, dialpad numerals 28sp+, elder mode scales to 130%
@@ -55,9 +61,9 @@ emerald-600 primary. Both themes ship; dark is the flagship look.
 2. **In-call**: caller name huge, route picker as first-class row —
    earpiece / speaker / wired / each Bluetooth headset **by name** —
    encryption state stated in plain words, mute/hold/keypad in reach.
-3. **Onboarding**: pick provider (logo-less honest list, Bangla names),
+3. **Onboarding**: language chips (English | বাংলা), pick provider (English name first, local second),
    enter number + password, done. No account creation with us, ever.
-4. **Diagnostics**: "why didn't it ring" in plain Bangla — registration
+4. **Diagnostics**: "why didn't it ring" in plain English (Bangla second) — registration
    state, battery-optimisation status per OEM, last error translated.
 
 ## Icon direction
@@ -69,7 +75,7 @@ master first, then adaptive icon + monochrome themed variant.
 ## Attraction pass (2026-12-24, owner: daily-use app must attract + retain)
 
 - **First impression:** welcome hero — drawn TD+handset mark, promise
-  "আপনার কল, আপনার প্রোভাইডার, আপনার ফোন।", 3-step add-account visual,
+  "Your call, your provider, your phone." (Bangla smaller second), 3-step add-account visual,
   trust chips (free forever, no custody, Bluetooth, no ads). Skip door
   to SIM dialling always visible; never trap a new user.
 - **Dialpad is the home people live in:** account identity card with
@@ -89,3 +95,10 @@ master first, then adaptive icon + monochrome themed variant.
   descriptions on keys/routes/answer/decline, AA contrast both themes.
 - Icon law updated: TD + calling handset + sound arcs (owner-locked
   2026-12-24) supersedes the ড mark direction above.
+
+- **Competitor UI pass (2026-12-24):** see docs/COMPETITOR-UI.md.
+  Account status pinned atop dialpad (Zoiper/NoxSIP), five titled tabs
+  (Groundwire), letters under digits (Linphone), route pills + balance
+  at call moment (CallerX), default-route setting Ask/SIM1/SIM2/SIP
+  (NoxSIP routing mode), paste-number entry (Zoiper QR mechanic,
+  no camera dep), advanced settings buried (MizuDroid anti-lesson).

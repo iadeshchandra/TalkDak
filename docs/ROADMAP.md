@@ -28,7 +28,7 @@ P0 in order:
 1. Bluetooth call audio: route picker by device name, auto-route, hold/swap-safe
 2. Audio routing honesty: proximity, network-switch survival, AEC, per-route volume
 3. Multi-account, TLS+SRTP mandatory, Opus/G.722/G.711
-4. Bangla-first onboarding: country → provider → number + password → done
+4. English-first onboarding (Bangla second): country → provider → number + password → done
    (full preset system: docs/PRESET-SYSTEM.md); QR provisioning, prefix
    auto-detect, connect test in plain language, accounts beside SIM1/SIM2
    (QR camera scan not built — paste-code/deep-link provisioning shipped)
@@ -46,8 +46,12 @@ OEM ring engineering, FCM + UnifiedPush flavours, NAT diagnostics
 
 ## Phase 3 — Parity
 
-Transfer (blind/attended), conference, BLF/presence, voicemail MWI,
-consent-first call recording, spam/scam shield for unknown 096 callers.
+Whole-app audit: docs/WHOLE-APP-PARITY.md (2026-12-24). Built early:
+favourites, speed dial, T9, redial, DND/block, ringtone, voicemail
+shortcut + MWI, blind transfer, conference merge, log filter,
+call-waiting toggle. Remaining: attended transfer depth, BLF/presence,
+consent-first call recording, spam/scam shield for unknown 096 callers,
+per-account ringtone (Phase 2), CardDAV/LDAP contacts (office).
 
 ## Phase 4 — Distribution
 

@@ -34,7 +34,7 @@ object ContactsRepository {
         val digits = query.filter { it.isDigit() }
         return all.filter {
             it.name.lowercase().contains(q) ||
-                (digits.isNotEmpty() && it.number.filter { c -> c.isDigit() }.contains(digits))
+                app.talkdak.dialer.core.Parity.t9Matches(it.name, it.number, query)
         }
     }
 }

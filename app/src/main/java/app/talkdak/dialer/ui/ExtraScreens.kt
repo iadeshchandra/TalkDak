@@ -44,6 +44,8 @@ fun ContactsScreen(
     lang: String,
     accounts: List<SipAccountConfig>,
     routeMemory: Map<String, String>,
+    favourites: List<Favourite> = emptyList(),
+    onToggleFavourite: (Favourite) -> Unit = {},
     onBack: () -> Unit,
     onCall: (String, CallRoute) -> Unit,
 ) {
@@ -80,6 +82,26 @@ fun ContactsScreen(
                 label = { Text(L.t(lang, "খুঁজুন (নাম বা নম্বর)", "Search name or number")) },
                 modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
+            if (favourites.isNotEmpty() && query.isBlank()) {
+                SectionHeader(L.t(lang, "পছন্দের", "Favourites"))
+                favourites.forEach { fav ->
+                    Surface(onClick = { chooserFor = ContactEntry(fav.name, fav.number) },
+                        shape = RoundedCornerShape(16.dp), color = Navy800,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("★", color = Amber400, fontSize = 22.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(fav.name, fontWeight = FontWeight.Bold, color = Ink50)
+                                Text(fav.number, color = Ink400, fontSize = 14.sp)
+                            }
+                            Text("☎", color = Emerald400, fontSize = 20.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                SectionHeader(L.t(lang, "সব যোগাযোগ", "All contacts"))
+            }
             val shown = ContactsRepository.search(contacts, query)
             if (shown.isEmpty()) {
                 EmptyState(L.t(lang, "কোনো যোগাযোগ পাওয়া যায়নি", "No contacts found"),
@@ -105,6 +127,12 @@ fun ContactsScreen(
                                         ?.identityLabel ?: "SIP")
                                     null -> ""
                                 }, color = Ink400, fontSize = 14.sp)
+                            }
+                            TextButton(onClick = {
+                                onToggleFavourite(Favourite(contact.name, contact.number))
+                            }) {
+                                Text(if (Parity.isFavourite(favourites, contact.number)) "★" else "☆",
+                                    color = Amber400, fontSize = 22.sp)
                             }
                             Text("☎", color = Emerald400, fontSize = 20.sp)
                         }

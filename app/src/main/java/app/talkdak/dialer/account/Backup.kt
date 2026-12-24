@@ -109,7 +109,7 @@ object BackupJson {
             selectedId = if (root.isNull("selected_id")) null
                 else root.optString("selected_id").takeIf { it.isNotBlank() },
             routeMemory = routes,
-            language = root.optString("language", "bn"),
+            language = root.optString("language", "en"),
             elderMode = root.optBoolean("elder_mode", false),
         )
     }.getOrNull()

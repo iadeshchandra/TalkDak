@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -107,7 +110,8 @@ object IncomingCallNotifier {
     private const val CHANNEL = "incoming_calls"
     private const val ID = 1001
 
-    fun show(context: Context, caller: String, accountLabel: String) {
+    fun show(context: Context, caller: String, accountLabel: String,
+             ringtoneUri: String = "") {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Incoming calls / ইনকামিং কল",
@@ -130,6 +134,9 @@ object IncomingCallNotifier {
             .setFullScreenIntent(pending, true)
             .setContentIntent(pending)
             .setOngoing(true)
+            .apply {
+                if (ringtoneUri.isNotBlank()) runCatching { setSound(Uri.parse(ringtoneUri)) }
+            }
             .build()
         runCatching { nm.notify(ID, notification) }
     }
@@ -172,6 +179,11 @@ private fun TalkDakApp(
     var callState by remember { mutableStateOf(CallUiState()) }
     var routes by remember { mutableStateOf<List<AudioRoute>>(emptyList()) }
     var logEntries by remember { mutableStateOf(callLogStore.load()) }
+    var favourites by remember { mutableStateOf(settings.favourites()) }
+    var blocked by remember { mutableStateOf(settings.blockedNumbers()) }
+    var dnd by remember { mutableStateOf(settings.dnd) }
+    var callWaiting by remember { mutableStateOf(settings.callWaiting) }
+    var voicemailCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var lastLoggedKey by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
 
@@ -221,12 +233,31 @@ private fun TalkDakApp(
             override fun onRegistration(result: ConnectResult) {
                 regStates = regStates + (result.accountId to result)
             }
+            override fun onVoicemail(accountId: String, newMessages: Int) {
+                voicemailCounts = voicemailCounts + (accountId to newMessages)
+            }
             override fun onCallState(state: CallUiState) {
+                // DND / block list: decline silently, log honestly as blocked.
+                if (state.phase == CallPhase.INCOMING &&
+                    Parity.shouldSilence(state.remoteNumber, settings.dnd,
+                        settings.blockedNumbers())) {
+                    engine.decline()
+                    callLogStore.add(CallLogEntry(
+                        atMs = System.currentTimeMillis(),
+                        remoteNumber = state.remoteNumber,
+                        accountLabel = state.accountLabel, incoming = true,
+                        status = "blocked", durationSec = 0))
+                    logEntries = callLogStore.load()
+                    notice = L.t(lang, "একটি কল নীরব করা হয়েছে (DND/ব্লক)।",
+                        "A call was silenced (DND/blocked).")
+                    return
+                }
                 val previous = callState
                 callState = state
                 routes = engine.audioRoutes()
                 if (state.phase == CallPhase.INCOMING) {
-                    IncomingCallNotifier.show(context, state.remoteNumber, state.accountLabel)
+                    IncomingCallNotifier.show(context, state.remoteNumber,
+                        state.accountLabel, settings.ringtoneUri)
                 } else {
                     IncomingCallNotifier.cancel(context)
                 }
@@ -256,6 +287,7 @@ private fun TalkDakApp(
                 }
             }
         })
+        engine.setCallWaiting(settings.callWaiting)
         accounts.forEach { engine.connectAccount(it) }
         onDispose { engine.setListener(null) }
     }
@@ -284,6 +316,8 @@ private fun TalkDakApp(
                 onHold = { engine.setHeld(it) },
                 onDtmf = { engine.sendDtmf(it) },
                 onHangUp = { engine.hangUp() },
+                onTransfer = { engine.transfer(it) },
+                onConference = { engine.conferenceAll() },
             )
             else -> Column(Modifier.fillMaxSize()) {
                 if (notice.isNotBlank()) {
@@ -296,12 +330,18 @@ private fun TalkDakApp(
                         .togetherWith(fadeOut(tween(150))) }) { currentScreen ->
                 when (currentScreen) {
                 Screen.WELCOME -> WelcomeScreen(lang,
+                    onLanguage = { settings.language = it; lang = it },
                     onAdd = { settings.welcomed = true; screen = Screen.COUNTRIES },
                     onSkip = { settings.welcomed = true; screen = Screen.DIALPAD })
                 Screen.DIALPAD -> DialpadScreen(
                     packs = packs, lang = lang, initialNumber = initialNumber ?: "",
                     selected = selected, accounts = accounts,
                     regState = selected?.let { regStates[it.id] },
+                    defaultRoute = settings.defaultRoute,
+                    lastNumber = logEntries.firstOrNull()?.remoteNumber,
+                    voicemailNumber = settings.voicemailNumber,
+                    voicemailCount = selected?.let { voicemailCounts[it.id] } ?: 0,
+                    speedDial = settings.speedDial(),
                     onAccounts = { screen = Screen.ACCOUNTS },
                     onCall = { number, route -> placeCall(number, route) },
                 )
@@ -349,6 +389,14 @@ private fun TalkDakApp(
                 )
                 Screen.CONTACTS -> ContactsScreen(
                     lang = lang, accounts = accounts, routeMemory = routeMemory,
+                    favourites = favourites,
+                    onToggleFavourite = { fav ->
+                        favourites = Parity.toggleFavourite(favourites, fav)
+                        settings.saveFavourites(favourites)
+                        // Favourites double as speed dial 2..9 in order.
+                        settings.saveSpeedDial(favourites.take(8)
+                            .mapIndexed { i, f -> (i + 2).toString() to f.number }.toMap())
+                    },
                     onBack = { screen = Screen.DIALPAD },
                     onCall = { number, route -> placeCall(number, route) },
                 )
@@ -390,6 +438,8 @@ private fun TalkDakApp(
                     isDefaultDialer = SimCaller.isDefaultDialer(context),
                     onBack = { screen = Screen.DIALPAD },
                     onLanguage = { settings.language = it; lang = it },
+                    defaultRoute = settings.defaultRoute,
+                    onDefaultRoute = { settings.defaultRoute = it },
                     onElder = { settings.elderMode = it; elder = it },
                     onDefaultDialer = {
                         SimCaller.roleRequestIntent(context)?.let { roleLauncher.launch(it) }
@@ -398,6 +448,20 @@ private fun TalkDakApp(
                                 "TalkDak is already default dialer, or the role is unavailable.") }
                     },
                     onDiagnostics = { screen = Screen.DIAGNOSTICS },
+                    dnd = dnd, onDnd = { settings.dnd = it; dnd = it },
+                    callWaiting = callWaiting,
+                    onCallWaiting = {
+                        settings.callWaiting = it; callWaiting = it
+                        engine.setCallWaiting(it)
+                    },
+                    blocked = blocked,
+                    onBlocked = { settings.saveBlocked(it); blocked = it },
+                    voicemailNumber = settings.voicemailNumber,
+                    onVoicemailNumber = { settings.voicemailNumber = it },
+                    ringtoneLabel = settings.ringtoneLabel,
+                    onRingtone = { uri, label ->
+                        settings.ringtoneUri = uri; settings.ringtoneLabel = label
+                    },
                     onImport = { provisioning = null; screen = Screen.IMPORT },
                     backupData = {
                         BackupData(accounts, selected?.id, routeMemory, lang, elder)
@@ -440,10 +504,29 @@ private fun TalkDakApp(
 @Composable
 private fun SettingsScreen(
     lang: String, elder: Boolean, light: Boolean, onLight: (Boolean) -> Unit, isDefaultDialer: Boolean,
-    onBack: () -> Unit, onLanguage: (String) -> Unit, onElder: (Boolean) -> Unit,
+    onBack: () -> Unit, onLanguage: (String) -> Unit,
+    defaultRoute: String, onDefaultRoute: (String) -> Unit, onElder: (Boolean) -> Unit,
     onDefaultDialer: () -> Unit, onDiagnostics: () -> Unit, onImport: () -> Unit,
     backupData: () -> BackupData,
+    dnd: Boolean = false, onDnd: (Boolean) -> Unit = {},
+    callWaiting: Boolean = true, onCallWaiting: (Boolean) -> Unit = {},
+    blocked: List<String> = emptyList(), onBlocked: (List<String>) -> Unit = {},
+    voicemailNumber: String = "", onVoicemailNumber: (String) -> Unit = {},
+    ringtoneLabel: String = "", onRingtone: (String, String) -> Unit = { _, _ -> },
 ) {
+    var blockInput by remember { mutableStateOf("") }
+    var vmInput by remember { mutableStateOf(voicemailNumber) }
+    var ringLabel by remember { mutableStateOf(ringtoneLabel) }
+    val ringtoneLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri: Uri? = result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        if (uri != null) {
+            val label = runCatching {
+                RingtoneManager.getRingtone(context, uri)?.getTitle(context)
+            }.getOrNull() ?: "Custom"
+            ringLabel = label; onRingtone(uri.toString(), label)
+        }
+    }
     val context = LocalContext.current
     var backupPassword by remember { mutableStateOf("") }
     var backupNotice by remember { mutableStateOf("") }
@@ -482,10 +565,23 @@ private fun SettingsScreen(
             item {
                 SectionHeader(L.t(lang, "ভাষা", "Language"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = lang == "bn", onClick = { onLanguage("bn") },
-                        label = { Text("বাংলা") })
                     FilterChip(selected = lang == "en", onClick = { onLanguage("en") },
                         label = { Text("English") })
+                    FilterChip(selected = lang == "bn", onClick = { onLanguage("bn") },
+                        label = { Text("বাংলা") })
+                }
+                Spacer(Modifier.height(14.dp))
+                SectionHeader(L.t(lang, "ডিফল্ট কল রুট", "Default calling route"))
+                Text(L.t(lang, "ডায়ালার খুললে কোন লাইন আগে থাকবে।",
+                    "Which line is selected when the dialer opens."), color = Ink400)
+                var routeChoice by remember { mutableStateOf(defaultRoute) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("ask" to L.t(lang, "প্রতিবার জিজ্ঞাসা", "Ask"),
+                        "sim1" to "SIM1", "sim2" to "SIM2", "sip" to "SIP").forEach { (v, label) ->
+                        FilterChip(selected = routeChoice == v,
+                            onClick = { routeChoice = v; onDefaultRoute(v) },
+                            label = { Text(label) })
+                    }
                 }
             }
             item {
@@ -508,6 +604,70 @@ private fun SettingsScreen(
                 if (!isDefaultDialer) Button(onClick = onDefaultDialer,
                     modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     Text(L.t(lang, "ডিফল্ট ডায়ালার করুন", "Make default dialer"))
+                }
+            }
+            item {
+                SectionHeader(L.t(lang, "কল নিয়ন্ত্রণ", "Call controls"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L.t(lang, "বিরক্ত করবেন না (DND)", "Do not disturb"),
+                            fontWeight = FontWeight.Bold, color = Ink50)
+                        Text(L.t(lang, "SIP ইনকামিং নীরবে কাটা হবে; জরুরি নম্বর সবসময় বাজবে।",
+                            "SIP incoming is declined silently; emergency always rings."),
+                            color = Ink400)
+                    }
+                    Switch(checked = dnd, onCheckedChange = onDnd)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L.t(lang, "কল ওয়েটিং", "Call waiting"),
+                            fontWeight = FontWeight.Bold, color = Ink50)
+                        Text(L.t(lang, "বন্ধ থাকলে দ্বিতীয় কল ব্যস্ত শুনবে।",
+                            "Off: a second caller hears busy."), color = Ink400)
+                    }
+                    Switch(checked = callWaiting, onCheckedChange = onCallWaiting)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(L.t(lang, "ব্লক করা নম্বর", "Blocked numbers"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                blocked.forEach { num ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(num, color = Ink50, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { onBlocked(blocked - num) }) {
+                            Text(L.t(lang, "খুলুন", "Unblock"))
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(blockInput, { blockInput = it },
+                        label = { Text(L.t(lang, "ব্লক করার নম্বর", "Number to block")) },
+                        modifier = Modifier.weight(1f))
+                    Button(onClick = {
+                        if (blockInput.isNotBlank()) {
+                            onBlocked(blocked + blockInput.trim()); blockInput = ""
+                        }
+                    }) { Text(L.t(lang, "ব্লক", "Block")) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(vmInput, { vmInput = it },
+                        label = { Text(L.t(lang, "ভয়েসমেইল নম্বর", "Voicemail number")) },
+                        modifier = Modifier.weight(1f))
+                    Button(onClick = { onVoicemailNumber(vmInput.trim()) }) {
+                        Text(L.t(lang, "রাখুন", "Save"))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    ringtoneLauncher.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "TalkDak ringtone")
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    })
+                }, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
+                    Text(L.t(lang, "রিংটোন", "Ringtone") +
+                        if (ringLabel.isNotBlank()) ": $ringLabel" else "")
                 }
             }
             item {
@@ -686,18 +846,29 @@ private fun ImportScreen(
 
 /** First impression: brand hero, promise, 3 steps, trust chips. */
 @Composable
-private fun WelcomeScreen(lang: String, onAdd: () -> Unit, onSkip: () -> Unit) {
+private fun WelcomeScreen(lang: String, onLanguage: (String) -> Unit,
+    onAdd: () -> Unit, onSkip: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = lang == "en", onClick = { onLanguage("en") },
+                label = { Text("English") })
+            FilterChip(selected = lang == "bn", onClick = { onLanguage("bn") },
+                label = { Text("বাংলা") })
+        }
+        Spacer(Modifier.height(18.dp))
         TDMark(120.dp)
         Spacer(Modifier.height(18.dp))
         Text("TalkDak টকডাক", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink50)
         Spacer(Modifier.height(6.dp))
-        Text(L.t(lang, "আপনার কল, আপনার প্রোভাইডার, আপনার ফোন।",
-                "Your call, your provider, your phone."),
-            color = Emerald400, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+        // English first, Bangla smaller second (owner law 2026-12-24).
+        Text("Your call, your provider, your phone.",
+            color = Emerald400, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center)
+        Text("আপনার কল, আপনার প্রোভাইডার, আপনার ফোন।",
+            color = Ink400, fontSize = 14.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 2.dp))
         Text(L.t(lang, "SIM-এর পাশে সব IP-কল অ্যাকাউন্ট — এক ডায়ালারে।",
                 "Every IP-call account beside your SIM — one dialer."),
             color = Ink400, textAlign = TextAlign.Center,
@@ -750,12 +921,21 @@ private fun DialpadScreen(
     selected: SipAccountConfig?,
     accounts: List<SipAccountConfig>,
     regState: ConnectResult?,
+    defaultRoute: String = "ask",
+    lastNumber: String? = null,
+    voicemailNumber: String = "",
+    voicemailCount: Int = 0,
+    speedDial: Map<String, String> = emptyMap(),
     onAccounts: () -> Unit,
     onCall: (String, CallRoute) -> Unit,
 ) {
     var number by remember { mutableStateOf(initialNumber) }
-    var route by remember(selected?.id) {
-        mutableStateOf<CallRoute>(selected?.let { CallRoute.Sip(it.id) } ?: CallRoute.Sim1)
+    var route by remember(selected?.id, defaultRoute) {
+        mutableStateOf<CallRoute>(when (defaultRoute) {
+            "sim1" -> CallRoute.Sim1
+            "sim2" -> CallRoute.Sim2
+            else -> selected?.let { CallRoute.Sip(it.id) } ?: CallRoute.Sim1
+        })
     }
     val detected = remember(number) { PresetParser.detectByNumber(number, packs) }
     val emergency = EmergencyNumbers.isEmergency(number)
@@ -798,7 +978,7 @@ private fun DialpadScreen(
             }
         }
         if (detected != null && number.isNotEmpty()) {
-            Text("${detected.nameLocal} ${detected.prefixes.firstOrNull() ?: ""}",
+            Text("${detected.nameEn} · ${detected.nameLocal} ${detected.prefixes.firstOrNull() ?: ""}",
                 color = Ink400, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
         }
         regState?.takeIf { it.state == RegistrationState.FAILED && route is CallRoute.Sip }?.let {
@@ -829,6 +1009,24 @@ private fun DialpadScreen(
                 "Emergency number — goes via SIM, never SIP."),
                 color = Amber400, textAlign = TextAlign.Center)
         }
+        if (number.isEmpty() && (lastNumber != null || voicemailNumber.isNotBlank())) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (lastNumber != null) FilterChip(selected = false,
+                    onClick = { number = lastNumber },
+                    label = { Text(L.t(lang, "আবার কল: ", "Redial: ") + lastNumber) })
+                if (voicemailNumber.isNotBlank()) FilterChip(selected = false,
+                    onClick = { onCall(voicemailNumber, route) },
+                    label = { Text(L.t(lang, "ভয়েসমেইল", "Voicemail") +
+                        if (voicemailCount > 0) " ($voicemailCount)" else "") })
+            }
+        }
+        val clipboard = LocalClipboardManager.current
+        if (number.isEmpty()) {
+            TextButton(onClick = {
+                clipboard.getText()?.text?.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+                    ?.let { if (it.isNotBlank()) number = it }
+            }) { Text(L.t(lang, "নম্বর বসান (পেস্ট)", "Paste number"), color = Emerald400) }
+        }
         Text(number.ifEmpty { stringResource(R.string.dial_hint) },
             fontSize = 44.sp, fontWeight = FontWeight.Bold,
             color = if (number.isEmpty()) Ink400 else Ink50,
@@ -844,12 +1042,25 @@ private fun DialpadScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 row.forEach { (k, sub) ->
                     val source = rememberPressSource()
-                    Surface(onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            number += k
-                        }, shape = CircleShape, color = Navy800,
+                    Surface(shape = CircleShape, color = Navy800,
                         interactionSource = source,
                         modifier = Modifier.size(76.dp).pressScale(source)
+                            .combinedClickable(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    number += k
+                                },
+                                onLongClick = {
+                                    // Speed dial 2-9 = favourites in order; 1 = voicemail.
+                                    val target = when {
+                                        k == "1" && voicemailNumber.isNotBlank() -> voicemailNumber
+                                        else -> Parity.speedDialNumber(speedDial, k)
+                                    }
+                                    if (target != null) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onCall(target, route)
+                                    }
+                                })
                             .semantics { contentDescription = "Key $k" }) {
                         Column(Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -911,7 +1122,7 @@ private fun CountryScreen(packs: List<CountryPack>, onPick: (CountryPack) -> Uni
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Ink50)) {
-                    Text("${p.nameLocal} / ${p.nameEn} · ${p.providers.size} providers")
+                    Text("${p.nameEn} · ${p.nameLocal} · ${p.providers.size} providers")
                 }
             }
         }
@@ -933,7 +1144,7 @@ private fun ProviderScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
                     Column(Modifier.fillMaxWidth()) {
-                        Text("${p.nameLocal} · ${p.nameEn}", fontSize = 18.sp)
+                        Text("${p.nameEn} · ${p.nameLocal}", fontSize = 18.sp)
                         Text(p.prefixes.joinToString(" ") +
                             if (p.verification != Verification.VERIFIED)
                                 " · " + stringResource(R.string.settings_unconfirmed) else "",
@@ -962,7 +1173,7 @@ private fun LoginScreen(
     var username by remember { mutableStateOf(provisioning?.username ?: "") }
     var password by remember { mutableStateOf("") }
     var providerName by remember {
-        mutableStateOf(provisioning?.providerName ?: provider?.let { "${it.nameLocal} ${it.nameEn}" } ?: "")
+        mutableStateOf(provisioning?.providerName ?: provider?.let { "${it.nameEn} ${it.nameLocal}" } ?: "")
     }
     var server by remember {
         mutableStateOf(provisioning?.server ?: provider?.sipServer ?: provider?.candidateServer ?: "")
@@ -983,7 +1194,7 @@ private fun LoginScreen(
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text(
             if (manualMode) "Manual setup / ম্যানুয়াল সেটআপ"
-            else provider?.let { "${it.nameLocal} · ${it.nameEn}" } ?: "",
+            else provider?.let { "${it.nameEn} · ${it.nameLocal}" } ?: "",
             fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50,
         )
         if (!oneTap) {

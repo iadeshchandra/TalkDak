@@ -37,6 +37,7 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     private val accounts = linkedMapOf<String, Account>()
     private var currentCallState = CallUiState()
     private var userPickedRoute = false
+    private var callWaiting = true
 
     override fun setListener(listener: SipEngineListener?) { this.listener = listener }
 
@@ -69,6 +70,17 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         factory.setDebugMode(false, "TalkDak")
         core = factory.createCore(null, null, context.applicationContext).also {
             it.addListener(coreListener)
+            // Codec preference: Opus first (quality + low bandwidth), then
+            // G.722 if the SDK ships it, then G.711. Others keep SDK order.
+            runCatching {
+                val order = listOf("opus", "g722", "pcmu", "pcma")
+                val types = it.audioPayloadTypes.toList()
+                val sorted = types.sortedBy { pt ->
+                    val idx = order.indexOf(pt.mimeType.lowercase())
+                    if (idx < 0) order.size else idx
+                }
+                it.audioPayloadTypes = sorted.toTypedArray()
+            }
             it.start()
         }
     }
@@ -111,6 +123,14 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
                 account: Account, state: SdkRegistrationState?, message: String,
             ) {
                 emitRegistration(config.id, state, message)
+            }
+
+            override fun onMessageWaitingIndicationChanged(
+                account: Account,
+                mwi: org.linphone.core.MessageWaitingIndication,
+            ) {
+                val count = runCatching { mwi.nbNew }.getOrDefault(0)
+                main.post { listener?.onVoicemail(config.id, count) }
             }
         })
         c.addAccount(account)
@@ -209,6 +229,23 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         core?.currentCall?.sendDtmf(digit)
     }
 
+    override fun transfer(number: String): Boolean {
+        val c = core ?: return false
+        val call = c.currentCall ?: return false
+        val domain = currentCallState.accountId?.let { configs[it]?.domain } ?: return false
+        val address = Factory.instance()
+            .createAddress("sip:$number@$domain") ?: return false
+        return runCatching { call.transferTo(address) == 0 }.getOrDefault(false)
+    }
+
+    override fun conferenceAll(): Boolean {
+        val c = core ?: return false
+        if (c.callsNb < 2) return false
+        return runCatching { c.addAllToConference() == 0 }.getOrDefault(false)
+    }
+
+    override fun setCallWaiting(enabled: Boolean) { callWaiting = enabled }
+
     override fun audioRoutes(): List<AudioRoute> {
         val c = core ?: return emptyList()
         val current = c.currentCall?.outputAudioDevice
@@ -259,6 +296,14 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     }
 
     private fun handleCallState(call: Call, state: Call.State?, message: String) {
+        // Call waiting off: a second incoming while busy gets Busy, honestly.
+        if (!callWaiting &&
+            (state == Call.State.IncomingReceived || state == Call.State.PushIncomingReceived) &&
+            currentCallState.isActive && currentCallState.phase != CallPhase.INCOMING
+        ) {
+            runCatching { call.decline(Reason.Busy) }
+            return
+        }
         val remote = call.remoteAddress?.username
             ?: call.remoteAddress?.asStringUriOnly() ?: currentCallState.remoteNumber
         val accountConfig = matchAccount(call) ?: currentCallState.accountId?.let { configs[it] }

@@ -3,16 +3,24 @@ package app.talkdak.dialer.settings
 import android.content.Context
 import app.talkdak.dialer.core.CallRoute
 import app.talkdak.dialer.core.RouteMemory
+import app.talkdak.dialer.core.Favourite
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** Language (bn default, Bangla-first), elder mode, per-contact routes. */
+/** Language (en default — English first, Bangla second; owner 2026-12-24),
+ *  elder mode, default route, per-contact routes. */
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("talkdak_settings", Context.MODE_PRIVATE)
 
     var language: String
-        get() = prefs.getString("language", "bn") ?: "bn"
+        get() = prefs.getString("language", "en") ?: "en"
         set(v) { prefs.edit().putString("language", v).apply() }
+
+    /** Default calling route: "ask" | "sim1" | "sim2" | "sip" (NoxSIP lesson). */
+    var defaultRoute: String
+        get() = prefs.getString("default_route", "ask") ?: "ask"
+        set(v) { prefs.edit().putString("default_route", v).apply() }
 
     var lightTheme: Boolean
         get() = prefs.getBoolean("light_theme", false)
@@ -25,6 +33,61 @@ class SettingsStore(context: Context) {
     var elderMode: Boolean
         get() = prefs.getBoolean("elder_mode", false)
         set(v) { prefs.edit().putBoolean("elder_mode", v).apply() }
+
+    var dnd: Boolean
+        get() = prefs.getBoolean("dnd", false)
+        set(v) { prefs.edit().putBoolean("dnd", v).apply() }
+
+    var callWaiting: Boolean
+        get() = prefs.getBoolean("call_waiting", true)
+        set(v) { prefs.edit().putBoolean("call_waiting", v).apply() }
+
+    var voicemailNumber: String
+        get() = prefs.getString("voicemail_number", "") ?: ""
+        set(v) { prefs.edit().putString("voicemail_number", v).apply() }
+
+    var ringtoneUri: String
+        get() = prefs.getString("ringtone_uri", "") ?: ""
+        set(v) { prefs.edit().putString("ringtone_uri", v).apply() }
+
+    var ringtoneLabel: String
+        get() = prefs.getString("ringtone_label", "") ?: ""
+        set(v) { prefs.edit().putString("ringtone_label", v).apply() }
+
+    fun favourites(): List<Favourite> {
+        val raw = prefs.getString("favourites", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            Favourite(o.optString("name"), o.optString("number"))
+        }.filter { it.number.isNotBlank() }
+    }
+
+    fun saveFavourites(list: List<Favourite>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("name", it.name).put("number", it.number)) }
+        prefs.edit().putString("favourites", arr.toString()).apply()
+    }
+
+    fun blockedNumbers(): List<String> =
+        (prefs.getString("blocked", "") ?: "").split("\n").map { it.trim() }
+            .filter { it.isNotBlank() }
+
+    fun saveBlocked(list: List<String>) {
+        prefs.edit().putString("blocked", list.joinToString("\n")).apply()
+    }
+
+    fun speedDial(): Map<String, String> {
+        val raw = prefs.getString("speed_dial", "") ?: ""
+        if (raw.isBlank()) return emptyMap()
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap()
+        return obj.keys().asSequence().associateWith { obj.optString(it) }
+    }
+
+    fun saveSpeedDial(map: Map<String, String>) {
+        prefs.edit().putString("speed_dial", JSONObject(map).toString()).apply()
+    }
 
     fun routeMemory(): Map<String, String> {
         val raw = prefs.getString("route_memory", "") ?: ""
@@ -43,8 +106,8 @@ class SettingsStore(context: Context) {
     }
 }
 
-/** Bilingual strings without resource-locale fights: bn default, en toggle.
- *  Existing screens carry BN+EN together; nav/settings use the toggle. */
+/** Bilingual strings: English first by default, Bangla one tap away.
+ *  Bilingual labels always read EN primary, BN secondary. */
 object L {
     fun t(lang: String, bn: String, en: String): String = if (lang == "en") en else bn
 }

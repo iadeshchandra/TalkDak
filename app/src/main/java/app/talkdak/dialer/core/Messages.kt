@@ -1,6 +1,6 @@
 package app.talkdak.dialer.core
 
-/** Pure mapping from raw SIP/SDK messages to plain Bangla+English.
+/** Pure mapping from raw SIP/SDK messages to plain English first, Bangla second.
  *  Never show a raw SIP code alone. Unit-tested (MessagesTest). */
 object PlainMessages {
 
