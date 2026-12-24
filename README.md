@@ -1,3 +1,5 @@
+<p align="center"><img src="brand/logo.svg" width="160" alt="TalkDak logo — TD with calling handset"></p>
+
 # TalkDak টকডাক
 
 **Your call, your provider, your phone.**
@@ -11,9 +13,9 @@ locking you into one provider's app.
 TalkDak একটি ফ্রি, ওপেন-সোর্স SIP ডায়ালার — বাংলাকে প্রাধান্য দিয়ে তৈরি,
 সব প্রোভাইডারের সঙ্গে কাজ করে, কোনো এক প্রোভাইডারে আটকে রাখে না।
 
-> **Status: Phase 0 — foundations.** No release yet. This repository is public
+> **Status: Phase 1 — Android MVP building.** Debug APKs in Actions artifacts; no store release yet. This repository is public
 > from day one because the promise is public from day one: free forever.
-> অবস্থা: Phase 0 — ভিত্তি তৈরি হচ্ছে। এখনো কোনো রিলিজ নেই।
+> অবস্থা: Phase 1 — অ্যান্ড্রয়েড MVP তৈরি হচ্ছে। এখনো স্টোর রিলিজ নেই।
 
 ## The promise
 
