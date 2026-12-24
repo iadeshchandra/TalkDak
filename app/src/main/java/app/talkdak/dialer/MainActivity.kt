@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
@@ -490,7 +491,7 @@ private fun TalkDakApp(
                                 Screen.CALLLOG -> 2; Screen.ACCOUNTS -> 3
                                 else -> 4
                             }, screen == target) },
-                            label = { Text(label) },
+                            label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) },
                         )
                     }
                 }
@@ -913,6 +914,7 @@ private fun WelcomeScreen(lang: String, onLanguage: (String) -> Unit,
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DialpadScreen(
     packs: List<CountryPack>,
@@ -977,6 +979,9 @@ private fun DialpadScreen(
                 }
             }
         }
+        // Fixed-height notice area: typing must never shift the keypad.
+        Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.TopCenter) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (detected != null && number.isNotEmpty()) {
             Text("${detected.nameEn} · ${detected.nameLocal} ${detected.prefixes.firstOrNull() ?: ""}",
                 color = Ink400, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
@@ -985,7 +990,9 @@ private fun DialpadScreen(
             Text(it.plainMessage, color = Red500, fontSize = 14.sp,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+        }
+        FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             FilterChip(selected = route == CallRoute.Sim1,
                 onClick = { route = CallRoute.Sim1 }, label = { Text("SIM1") })
             FilterChip(selected = route == CallRoute.Sim2,
@@ -995,7 +1002,7 @@ private fun DialpadScreen(
                 label = { Text("SIP") })
         }
         if (accounts.size > 1 && route is CallRoute.Sip) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 accounts.forEach { account ->
                     FilterChip(
                         selected = (route as? CallRoute.Sip)?.accountId == account.id,
@@ -1004,6 +1011,8 @@ private fun DialpadScreen(
                 }
             }
         }
+        Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.TopCenter) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (emergency) {
             Text(L.t(lang, "জরুরি নম্বর — SIM দিয়ে যাবে, কখনো SIP নয়।",
                 "Emergency number — goes via SIM, never SIP."),
@@ -1027,7 +1036,9 @@ private fun DialpadScreen(
                     ?.let { if (it.isNotBlank()) number = it }
             }) { Text(L.t(lang, "নম্বর বসান (পেস্ট)", "Paste number"), color = Emerald400) }
         }
-        Text(number.ifEmpty { stringResource(R.string.dial_hint) },
+        }
+        }
+        Text(number.ifEmpty { L.t(lang, "নম্বর", "Number") },
             fontSize = 44.sp, fontWeight = FontWeight.Bold,
             color = if (number.isEmpty()) Ink400 else Ink50,
             textAlign = TextAlign.Center, maxLines = 1,
@@ -1086,7 +1097,9 @@ private fun DialpadScreen(
                 interactionSource = callSource,
                 modifier = Modifier.height(68.dp).width(200.dp).pressScale(callSource),
             ) {
-                Text("☎  " + stringResource(R.string.call), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text("☎  " + L.t(lang, "কল করুন", "Call"), fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                    overflow = TextOverflow.Ellipsis)
             }
         }
         if (selected == null && route is CallRoute.Sip) {
@@ -1210,9 +1223,14 @@ private fun LoginScreen(
         )
         if (!oneTap) {
             Text(
-                "Settings are prefilled from public evidence and editable. " +
-                    "Confirm them from your provider app before connecting. / " +
-                    "সেটিংস আগে থেকে দেওয়া, বদলানো যাবে। সংযোগের আগে প্রোভাইডার অ্যাপ থেকে যাচাই করুন।",
+                if (server.isBlank())
+                    "Settings are not confirmed yet — fields below are blank. " +
+                        "Enter them exactly from your provider app. / " +
+                        "সেটিংস এখনো নিশ্চিত নয় — ঘরগুলো খালি। প্রোভাইডার অ্যাপ থেকে হুবহু বসান।"
+                else
+                    "Settings are prefilled from public evidence and editable. " +
+                        "Confirm them from your provider app before connecting. / " +
+                        "সেটিংস আগে থেকে দেওয়া, বদলানো যাবে। সংযোগের আগে প্রোভাইডার অ্যাপ থেকে যাচাই করুন।",
                 color = Amber400, modifier = Modifier.padding(vertical = 10.dp),
             )
         }
