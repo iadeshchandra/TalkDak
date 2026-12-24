@@ -51,7 +51,7 @@ Stub / owed (named, not hidden):
   manual-provider form, elder mode, light theme: not built
 - No gradle wrapper jar (needs Gradle to generate): CI must use
   gradle/actions/setup-gradle or wrapper is generated on first dev machine
-- App icon: none yet (wordmark direction in docs/DESIGN.md)
+- App icon: locked TD + calling handset adaptive icon (2026-12-24)
 
 ## CI workflow change needed (browser/owner upload)
 
@@ -98,6 +98,48 @@ jobs:
           name: talkdak-debug-apks
           path: app/build/outputs/apk/**/debug/*.apk
 ```
+
+## Phase 1 finish batch (2026-12-24, code-complete, device proof open)
+
+Implemented locally, NOT pushed in this batch, compile proof = next CI:
+- Registration wiring: CoreListenerStub.onAccountRegistrationStateChanged
+  + per-account AccountListenerStub; ONLINE only on SDK Ok; failures mapped
+  to plain Bangla+English (401 password, 408 server silent, DNS, TLS...)
+  in core/Messages.kt, unit-tested. Never fakes ONLINE.
+- Manual/custom account path: candidate/listed/manual providers get
+  editable server/domain/port/transport fields prefilled from candidate
+  evidence (Bangla Call sip.sarkercommunication.com:5060 UDP) — candidate
+  still cannot one-tap; owner confirms settings, then connects. Verified
+  presets stay number+password only.
+- Multi-account: AccountStore persistence beside SIM1/SIM2, selected
+  account, reconnect/delete, re-register on launch. Passwords only as
+  Android Keystore AES-256-GCM ciphertext (account/AccountStore.kt);
+  no plaintext at rest, allowBackup=false.
+- In-call screen (ui/CallScreens.kt): account identity (provider+number)
+  always, audio route picker by headset name (Bluetooth/wired/earpiece/
+  speaker), auto-route to connected Bluetooth unless user picked,
+  mute/hold/DTMF keypad/hangup, honest encryption label (SRTP on/off/
+  checking; UDP amber). TLS accounts request SRTP; UDP stays cleartext
+  and says so.
+- Incoming: full-screen notification (USE_FULL_SCREEN_INTENT) +
+  showWhenLocked/turnScreenOn activity, answer/decline screen with
+  caller number + account identity.
+- Own SIP call log (no READ_CALL_LOG): answered/missed/failed/outgoing
+  with account identity, tap to call back.
+- Runtime permissions requested: RECORD_AUDIO, BLUETOOTH_CONNECT,
+  POST_NOTIFICATIONS.
+
+Still stub / device-proof owed:
+- Everything above needs owner phone proof: real Bangla Call registration
+  + call, mid-call Bluetooth switch by name, screen-off incoming ring,
+  SRTP negotiation, OEM battery behaviour.
+- No verified provider yet (Bangla Call candidate until owner confirms).
+- Contacts, default-dialer SIM calling, QR provisioning, encrypted
+  backup/restore, elder mode, light theme: not built.
+- Compile risks for CI: Linphone listener override signatures
+  (nullable state params), Call.microphoneMuted/duration/params.account
+  property shapes, Reason.Declined, inviteAddressWithParams — all from
+  official docs/tutorials but uncompiled locally (no Java in VM).
 
 ## Next steps to first APK on owner's phone
 

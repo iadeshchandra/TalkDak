@@ -1,26 +1,76 @@
 package app.talkdak.dialer.core
 
-import app.talkdak.dialer.preset.ProviderPreset
-
 enum class RegistrationState { IDLE, REGISTERING, ONLINE, FAILED }
 enum class AudioRouteKind { EARPIECE, SPEAKER, WIRED, BLUETOOTH, OTHER }
+enum class CallPhase { NONE, INCOMING, DIALING, RINGING, CONNECTED, HELD, ENDED, FAILED }
 
 data class AudioRoute(
     val id: String, val displayName: String,
     val kind: AudioRouteKind, val isCurrent: Boolean,
 )
 
-data class ConnectResult(val state: RegistrationState, val plainMessage: String)
+/** One SIP account the user added. Password lives only in memory here;
+ *  at rest it is Keystore-encrypted (account/AccountStore.kt). */
+data class SipAccountConfig(
+    val id: String,
+    val providerId: String,
+    val providerName: String,
+    val username: String,
+    val password: String,
+    val domain: String,
+    val server: String,
+    val port: Int?,
+    val transport: String, // udp | tcp | tls
+) {
+    /** Account identity shown everywhere (teardown requirement). */
+    val identityLabel: String get() = "$providerName · $username"
+    val isCleartext: Boolean get() = transport.lowercase() == "udp"
+}
+
+data class ConnectResult(
+    val accountId: String,
+    val state: RegistrationState,
+    val plainMessage: String,
+)
+
+data class CallUiState(
+    val phase: CallPhase = CallPhase.NONE,
+    val remoteNumber: String = "",
+    val accountId: String? = null,
+    val accountLabel: String = "",
+    val incoming: Boolean = false,
+    val muted: Boolean = false,
+    val held: Boolean = false,
+    /** null = not yet known; never claim encryption before the SDK says so. */
+    val encrypted: Boolean? = null,
+    val plainMessage: String = "",
+    val startedAtMs: Long = 0L,
+    val durationSec: Int = 0,
+) {
+    val isActive: Boolean get() = phase != CallPhase.NONE &&
+        phase != CallPhase.ENDED && phase != CallPhase.FAILED
+}
+
+interface SipEngineListener {
+    fun onRegistration(result: ConnectResult)
+    fun onCallState(state: CallUiState)
+}
 
 /** The only surface UI talks to. Linphone specifics stay behind this. */
 interface SipEngine {
+    fun setListener(listener: SipEngineListener?)
     fun start()
     fun stop()
-    /** Register with a verified preset. Must never fake ONLINE. */
-    fun connect(preset: ProviderPreset, username: String, password: String,
-                onState: (ConnectResult) -> Unit)
-    fun call(number: String): Boolean
+    /** Register one account. ONLINE only from the SDK callback — never faked. */
+    fun connectAccount(config: SipAccountConfig)
+    fun disconnectAccount(accountId: String)
+    fun call(accountId: String, number: String): Boolean
+    fun answer(): Boolean
+    fun decline()
     fun hangUp()
+    fun setMuted(muted: Boolean)
+    fun setHeld(held: Boolean): Boolean
+    fun sendDtmf(digit: Char)
     /** Earpiece/speaker/wired/each Bluetooth headset BY NAME (P0). */
     fun audioRoutes(): List<AudioRoute>
     fun setAudioRoute(routeId: String): Boolean

@@ -1,72 +1,212 @@
 package app.talkdak.dialer.core
 
 import android.content.Context
-import app.talkdak.dialer.preset.ProviderPreset
+import android.os.Handler
+import android.os.Looper
 import org.linphone.core.Account
+import org.linphone.core.AccountListenerStub
 import org.linphone.core.AudioDevice
+import org.linphone.core.Call
 import org.linphone.core.Core
+import org.linphone.core.CoreListenerStub
 import org.linphone.core.Factory
+import org.linphone.core.MediaEncryption
+import org.linphone.core.Reason
+import org.linphone.core.RegistrationState as SdkRegistrationState
 import org.linphone.core.TransportType
 
 /**
- * Linphone wrapper. API shapes follow official docs/tutorials
- * (Factory.createCore(null,null,context), core.start(), AuthInfo +
- * AccountParams, core.extendedAudioDevices, call.outputAudioDevice).
- * TODO(device-proof): verify every call against SDK 5.5.46 on a real
- * phone before claiming registration/call/Bluetooth works.
+ * Linphone wrapper (SDK 5.5.46). API shapes verified against official
+ * Linphone tutorials/docs 2026-12-24: CoreListenerStub
+ * onAccountRegistrationStateChanged / onCallStateChanged /
+ * onCallEncryptionChanged, AccountListenerStub onRegistrationStateChanged,
+ * Call accept/decline/pause/resume/terminate/sendDtmf/microphoneMuted,
+ * CallParams.mediaEncryption + account, Core.inviteAddressWithParams,
+ * extendedAudioDevices, call.outputAudioDevice/inputAudioDevice.
+ *
+ * TODO(device-proof): registration, incoming ring screen-off, mid-call
+ * Bluetooth switch by name, SRTP negotiation — all need owner's phone.
+ * ONLINE is reported ONLY from the SDK Ok callback, never assumed.
  */
 class LinphoneSipEngine(private val context: Context) : SipEngine {
     private var core: Core? = null
-    private var account: Account? = null
+    private var listener: SipEngineListener? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    private val configs = linkedMapOf<String, SipAccountConfig>()
+    private val accounts = linkedMapOf<String, Account>()
+    private var currentCallState = CallUiState()
+    private var userPickedRoute = false
+
+    override fun setListener(listener: SipEngineListener?) { this.listener = listener }
+
+    private val coreListener = object : CoreListenerStub() {
+        override fun onAccountRegistrationStateChanged(
+            core: Core, account: Account, state: SdkRegistrationState?, message: String,
+        ) {
+            val id = accounts.entries.firstOrNull { it.value == account }?.key ?: return
+            emitRegistration(id, state, message)
+        }
+
+        override fun onCallStateChanged(
+            core: Core, call: Call, state: Call.State?, message: String,
+        ) {
+            handleCallState(call, state, message)
+        }
+
+        override fun onCallEncryptionChanged(
+            core: Core, call: Call, mediaEncryptionEnabled: Boolean,
+            authenticationToken: String?,
+        ) {
+            currentCallState = currentCallState.copy(encrypted = mediaEncryptionEnabled)
+            emitCall()
+        }
+    }
 
     override fun start() {
         if (core != null) return
         val factory = Factory.instance()
         factory.setDebugMode(false, "TalkDak")
-        core = factory.createCore(null, null, context.applicationContext).also { it.start() }
+        core = factory.createCore(null, null, context.applicationContext).also {
+            it.addListener(coreListener)
+            it.start()
+        }
     }
 
-    override fun stop() { core?.stop(); core = null; account = null }
+    override fun stop() {
+        core?.removeListener(coreListener)
+        core?.stop(); core = null
+        accounts.clear()
+    }
 
-    override fun connect(preset: ProviderPreset, username: String, password: String,
-                         onState: (ConnectResult) -> Unit) {
-        val c = core ?: run { start(); core!! }
-        if (!preset.canOneTapLogin) {
-            onState(ConnectResult(RegistrationState.FAILED,
-                "Settings being confirmed for ${preset.nameEn}. / ${preset.nameLocal} সেটিংস যাচাই চলছে।"))
-            return
-        }
-        onState(ConnectResult(RegistrationState.REGISTERING, "Registering… / রেজিস্টার হচ্ছে…"))
-        val domain = preset.sipDomain!!
+    override fun connectAccount(config: SipAccountConfig) {
+        if (core == null) start()
+        val c = core ?: return
+        configs[config.id] = config
+        // Replace any previous registration for this account id.
+        accounts.remove(config.id)?.let { c.removeAccount(it) }
+        emit(ConnectResult(config.id, RegistrationState.REGISTERING,
+            PlainMessages.registering(config.providerName)))
+
         val factory = Factory.instance()
-        val authInfo = factory.createAuthInfo(username, password, null, null, null, domain)
+        val authInfo = factory.createAuthInfo(
+            config.username, config.password, null, null, null, config.domain,
+        )
         c.addAuthInfo(authInfo)
         val params = c.createAccountParams()
-        params.identityAddress = factory.createAddress("sip:$username@$domain")
-        val server = "sip:${preset.sipServer}" + (preset.port?.let { ":$it" } ?: "")
+        params.identityAddress =
+            factory.createAddress("sip:${config.username}@${config.domain}")
+        val server = "sip:${config.server}" + (config.port?.let { ":$it" } ?: "")
         params.serverAddress = factory.createAddress(server)
-        params.transport = when (preset.transport?.lowercase()) {
+        params.transport = when (config.transport.lowercase()) {
             "tls" -> TransportType.Tls
             "tcp" -> TransportType.Tcp
-            else -> TransportType.Udp // only reachable for verified UDP presets; UI warns first
+            else -> TransportType.Udp // UI shows amber warning before this path
         }
         params.isRegisterEnabled = true
-        val acc = c.createAccount(params)
-        c.addAccount(acc)
-        c.defaultAccount = acc
-        account = acc
-        // TODO(device-proof): AccountListener onRegistrationStateChanged ->
-        // ONLINE only on RegistrationState.Ok; map errors to plain Bangla.
-        // Until wired+proven, state stays REGISTERING — never fake success.
+        val account = c.createAccount(params)
+        // AccountListener wiring (per-account callback) in addition to core.
+        account.addListener(object : AccountListenerStub() {
+            override fun onRegistrationStateChanged(
+                account: Account, state: SdkRegistrationState?, message: String,
+            ) {
+                emitRegistration(config.id, state, message)
+            }
+        })
+        c.addAccount(account)
+        if (c.defaultAccount == null) c.defaultAccount = account
+        accounts[config.id] = account
+        // State stays REGISTERING until SDK says Ok/Failed. Never fake ONLINE.
     }
 
-    override fun call(number: String): Boolean {
+    override fun disconnectAccount(accountId: String) {
+        val c = core ?: return
+        accounts.remove(accountId)?.let { c.removeAccount(it) }
+        emit(ConnectResult(accountId, RegistrationState.IDLE,
+            "Disconnected. / সংযোগ বিচ্ছিন্ন।"))
+    }
+
+    private fun emitRegistration(id: String, state: SdkRegistrationState?, message: String) {
+        val provider = configs[id]?.providerName ?: "SIP"
+        val result = when (state) {
+            SdkRegistrationState.Ok -> ConnectResult(
+                id, RegistrationState.ONLINE, PlainMessages.registrationOnline(provider))
+            SdkRegistrationState.Progress -> ConnectResult(
+                id, RegistrationState.REGISTERING, PlainMessages.registering(provider))
+            SdkRegistrationState.Failed -> ConnectResult(
+                id, RegistrationState.FAILED, PlainMessages.registrationFailed(message))
+            SdkRegistrationState.Cleared, SdkRegistrationState.None, null -> ConnectResult(
+                id, RegistrationState.IDLE, "Not connected. / সংযোগ নেই।")
+        }
+        emit(result)
+    }
+
+    override fun call(accountId: String, number: String): Boolean {
+        if (core == null) start()
         val c = core ?: return false
-        val domain = account?.params?.domain ?: return false
-        return c.invite("sip:$number@$domain") != null
+        val config = configs[accountId] ?: return false
+        val account = accounts[accountId] ?: return false
+        c.defaultAccount = account
+        userPickedRoute = false
+        val address = Factory.instance()
+            .createAddress("sip:$number@${config.domain}") ?: return false
+        val params = c.createCallParams(null)
+        params.account = account
+        // TLS accounts: SRTP mandatory. UDP provider: media stays cleartext
+        // and the UI says so in amber — honest, never silent.
+        params.mediaEncryption =
+            if (config.transport.lowercase() == "tls") MediaEncryption.SRTP
+            else MediaEncryption.None
+        val call = c.inviteAddressWithParams(address, params) ?: return false
+        currentCallState = CallUiState(
+            phase = CallPhase.DIALING, remoteNumber = number,
+            accountId = accountId, accountLabel = config.identityLabel,
+            incoming = false, startedAtMs = System.currentTimeMillis(),
+            plainMessage = "Calling… / কল হচ্ছে…",
+        )
+        emitCall()
+        return call.state != Call.State.Error
+    }
+
+    override fun answer(): Boolean {
+        val c = core ?: return false
+        val call = c.currentCall ?: return false
+        val config = currentCallState.accountId?.let { configs[it] }
+        val params = c.createCallParams(call)
+        params.mediaEncryption =
+            if (config?.transport?.lowercase() == "tls") MediaEncryption.SRTP
+            else MediaEncryption.None
+        return call.acceptWithParams(params) == 0
+    }
+
+    override fun decline() {
+        core?.currentCall?.decline(Reason.Declined)
     }
 
     override fun hangUp() { core?.currentCall?.terminate() }
+
+    override fun setMuted(muted: Boolean) {
+        core?.currentCall?.microphoneMuted = muted
+        currentCallState = currentCallState.copy(muted = muted)
+        emitCall()
+    }
+
+    override fun setHeld(held: Boolean): Boolean {
+        val call = core?.currentCall ?: return false
+        val ok = if (held) call.pause() == 0 else call.resume() == 0
+        if (ok) {
+            currentCallState = currentCallState.copy(
+                held = held,
+                phase = if (held) CallPhase.HELD else CallPhase.CONNECTED,
+            )
+            emitCall()
+        }
+        return ok
+    }
+
+    override fun sendDtmf(digit: Char) {
+        core?.currentCall?.sendDtmf(digit)
+    }
 
     override fun audioRoutes(): List<AudioRoute> {
         val c = core ?: return emptyList()
@@ -88,9 +228,15 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
                     isCurrent = d.id == current?.id,
                 )
             }
+            .sortedBy { routeOrder(it.kind) }
     }
 
     override fun setAudioRoute(routeId: String): Boolean {
+        userPickedRoute = true
+        return applyRoute(routeId)
+    }
+
+    private fun applyRoute(routeId: String): Boolean {
         val c = core ?: return false
         val device = c.extendedAudioDevices.firstOrNull { it.id == routeId } ?: return false
         val call = c.currentCall ?: run {
@@ -100,6 +246,81 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         if (device.hasCapability(AudioDevice.Capabilities.CapabilityRecord)) {
             call.inputAudioDevice = device
         }
+        emitCall() // refresh route list in UI
         return true
+    }
+
+    /** P0: auto-route to a connected Bluetooth headset unless user picked. */
+    private fun autoRouteBluetooth() {
+        if (userPickedRoute) return
+        val bt = audioRoutes().firstOrNull { it.kind == AudioRouteKind.BLUETOOTH }
+        if (bt != null && !bt.isCurrent) applyRoute(bt.id)
+    }
+
+    private fun handleCallState(call: Call, state: Call.State?, message: String) {
+        val remote = call.remoteAddress?.username
+            ?: call.remoteAddress?.asStringUriOnly() ?: currentCallState.remoteNumber
+        val accountConfig = matchAccount(call) ?: currentCallState.accountId?.let { configs[it] }
+        val base = currentCallState.copy(
+            remoteNumber = remote,
+            accountId = accountConfig?.id ?: currentCallState.accountId,
+            accountLabel = accountConfig?.identityLabel ?: currentCallState.accountLabel,
+            durationSec = runCatching { call.duration }.getOrDefault(0),
+        )
+        currentCallState = when (state) {
+            Call.State.IncomingReceived, Call.State.PushIncomingReceived -> base.copy(
+                phase = CallPhase.INCOMING, incoming = true,
+                startedAtMs = System.currentTimeMillis(),
+                plainMessage = "Incoming call / ইনকামিং কল",
+            )
+            Call.State.OutgoingInit, Call.State.OutgoingProgress -> base.copy(
+                phase = CallPhase.DIALING, plainMessage = "Calling… / কল হচ্ছে…")
+            Call.State.OutgoingRinging, Call.State.OutgoingEarlyMedia -> base.copy(
+                phase = CallPhase.RINGING, plainMessage = "Ringing… / রিং হচ্ছে…")
+            Call.State.Connected, Call.State.StreamsRunning -> base.copy(
+                phase = CallPhase.CONNECTED, held = false,
+                plainMessage = "Connected / সংযুক্ত",
+                encrypted = base.encrypted ?: runCatching {
+                    call.currentParams?.mediaEncryption != MediaEncryption.None
+                }.getOrNull(),
+            )
+            Call.State.Pausing, Call.State.Paused -> base.copy(
+                phase = CallPhase.HELD, held = true,
+                plainMessage = "On hold / হোল্ডে আছে")
+            Call.State.Resuming -> base.copy(plainMessage = "Resuming… / আবার শুরু হচ্ছে…")
+            Call.State.End, Call.State.Released -> base.copy(
+                phase = CallPhase.ENDED, plainMessage = "Call ended / কল শেষ")
+            Call.State.Error -> base.copy(
+                phase = CallPhase.FAILED,
+                plainMessage = PlainMessages.callFailed(message))
+            else -> base
+        }
+        if (state == Call.State.Connected || state == Call.State.StreamsRunning) {
+            autoRouteBluetooth()
+        }
+        emitCall()
+    }
+
+    private fun matchAccount(call: Call): SipAccountConfig? {
+        val acc = runCatching { call.params?.account }.getOrNull() ?: return null
+        val id = accounts.entries.firstOrNull { it.value == acc }?.key ?: return null
+        return configs[id]
+    }
+
+    private fun routeOrder(kind: AudioRouteKind): Int = when (kind) {
+        AudioRouteKind.BLUETOOTH -> 0
+        AudioRouteKind.WIRED -> 1
+        AudioRouteKind.EARPIECE -> 2
+        AudioRouteKind.SPEAKER -> 3
+        AudioRouteKind.OTHER -> 4
+    }
+
+    private fun emit(result: ConnectResult) {
+        main.post { listener?.onRegistration(result) }
+    }
+
+    private fun emitCall() {
+        val snapshot = currentCallState
+        main.post { listener?.onCallState(snapshot) }
     }
 }

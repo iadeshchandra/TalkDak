@@ -13,10 +13,12 @@
 
 ## Phase 1 — MVP dialer (the Bluetooth release) — STARTED 2026-12-24
 
-Scaffold landed locally: Gradle/Compose project, preset loader, dialpad +
-country→provider→login UI, Linphone engine wrapper, unit tests
-(docs/PHASE1-BUILD.md). Not compiled/device-proven yet — CI + owner phone
-proof owed. Checkboxes below stay open until proven.
+Scaffold + Phase 1 finish batch code-complete locally 2026-12-24:
+registration listener with plain-language states, manual/custom account
+path (candidate prefilled+editable), multi-account Keystore storage,
+in-call screen with Bluetooth-by-name picker + auto-route, incoming
+full-screen screen, own call log (docs/PHASE1-BUILD.md). Device proof
+still open — checkboxes below stay open until owner phone proof.
 
 P0 in order:
 
