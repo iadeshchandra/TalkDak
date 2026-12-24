@@ -1,22 +1,23 @@
 # TalkDak brand kit
 
-Mark: the Bangla letter **ড** (from ডাক — a call/summon) carrying sound
-arcs, emerald #34D399 on deep navy #020617. No stock phone glyph: the
-letter is the product, Bangla-first at a glance, readable at 48px.
+Locked by owner 2026-12-24: **A — TD monogram** (Bangla-letter mark
+excluded at owner direction). T in white, D in emerald #34D399, sound
+arcs calling out, deep navy #020617 ground. Works in every country,
+readable at 48px, no font dependency in the vector master.
 
 Files:
-- `logo.svg` — vector master (needs Noto Sans Bengali for the glyph;
-  PNG exports below are the safe distribution form until glyph outlines
-  are converted to paths)
+- `logo.svg` — vector master (pure paths)
 - `icon-1024.png` / `icon-512.png` / `icon-192.png` — app/store icons
 - `icon-monochrome-1024.png` — themed-icon / single-colour use
-- `lockup-dark-1600x480.png` — icon + TalkDak টকডাক wordmark
+- `lockup-dark-1600x480.png` — icon + TalkDak wordmark
 - `feature-graphic-1024x500.png` — Play Store feature graphic size
+- Android launcher: adaptive icon from
+  `app/src/main/res/drawable/ic_launcher_foreground.xml`
 
-Wordmark: Talk in white, Dak in emerald; টকডাক beneath in white.
+Wordmark: Talk in white, Dak in emerald.
 Taglines: "Bluetooth done right." / "Every provider. Beside your SIM.
 Free forever." / "Free SIP dialer for every provider."
 
 Colour/type law: docs/DESIGN.md. Amber is warnings only, never brand.
-Clear space: one arc-width around the mark. Never recolour the ড,
-never put the mark on busy photos, never stretch the lockup.
+Clear space: one arc-width around the mark. Never recolour T/D,
+never stretch the lockup, never place on busy photos.
