@@ -1,4 +1,5 @@
 import java.util.Base64
+import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -39,9 +40,47 @@ android {
                 storeType = "PKCS12"
             }
         }
+        // Release key: local keystore.properties (gitignored) first, then
+        // TD_* environment variables in CI. Never commit the keystore.
+        create("release") {
+            val propsFile = rootProject.file("keystore.properties")
+            val props = Properties()
+            if (propsFile.exists()) {
+                propsFile.inputStream().use { props.load(it) }
+            }
+            val propsPath = props.getProperty("storeFile")
+            val envPath = System.getenv("TD_KEYSTORE_PATH")
+            when {
+                propsPath != null -> {
+                    storeFile = rootProject.file(propsPath)
+                    storePassword = props.getProperty("storePassword")
+                    keyAlias = props.getProperty("keyAlias")
+                    keyPassword = props.getProperty("keyPassword")
+                }
+                envPath != null -> {
+                    storeFile = rootProject.file(envPath)
+                    storePassword = System.getenv("TD_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("TD_KEY_ALIAS")
+                    keyPassword = System.getenv("TD_KEY_PASSWORD")
+                }
+            }
+        }
     }
     buildTypes {
-        release { isMinifyEnabled = false } // enable after first device proof; keep stack traces honest
+        release {
+            isMinifyEnabled = false // enable after first device proof; keep stack traces honest
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            } else {
+                logger.warn("TD WARNING: no release keystore configured - release build uses the DEBUG signing key. Do NOT distribute this APK.")
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
+        debug {
+            isMinifyEnabled = false
+            isDebuggable = true
+        }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

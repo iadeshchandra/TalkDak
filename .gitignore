@@ -9,4 +9,7 @@ captures/
 .cxx/
 *.keystore
 *.jks
+*.p12
 keystore.properties
+# Exception: pinned public DEBUG key (debug-only, never release) stays tracked
+!debug.keystore.b64
