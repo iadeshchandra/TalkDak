@@ -9,6 +9,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -18,9 +22,24 @@ import app.talkdak.dialer.core.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
-/** In-call screen: account identity always, Bluetooth by name (P0),
- *  mute/hold/keypad/hangup, honest encryption state. */
+@Composable
+private fun CallTimer(state: CallUiState) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.phase) {
+        while (true) { now = System.currentTimeMillis(); delay(1000) }
+    }
+    val sec = when {
+        state.durationSec > 0 -> state.durationSec
+        state.startedAtMs > 0 -> ((now - state.startedAtMs) / 1000).toInt().coerceAtLeast(0)
+        else -> 0
+    }
+    Text("%d:%02d".format(sec / 60, sec % 60), color = Ink400, fontSize = 18.sp,
+        fontWeight = FontWeight.SemiBold)
+}
+
+/** In-call: identity, avatar ring, timer, Bluetooth by name, honest encryption. */
 @Composable
 fun InCallScreen(
     state: CallUiState,
@@ -35,147 +54,169 @@ fun InCallScreen(
 ) {
     var showKeypad by remember { mutableStateOf(false) }
     var showRoutes by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     LaunchedEffect(state.phase) { onRefreshRoutes() }
 
-    Column(
-        Modifier.fillMaxSize().padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(24.dp))
-        // Account identity: which provider+number this call belongs to.
+    Column(Modifier.fillMaxSize().padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(16.dp))
         Surface(shape = RoundedCornerShape(999.dp), color = Navy800) {
-            Text(state.accountLabel, color = Ink50,
+            Text(state.accountLabel, color = Ink50, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
+        AvatarInitial(state.remoteNumber, 96.dp, ring = true)
+        Spacer(Modifier.height(10.dp))
         Text(state.remoteNumber, fontSize = 40.sp, fontWeight = FontWeight.Bold,
             color = Ink50, textAlign = TextAlign.Center)
-        Text(state.plainMessage, color = Ink400, fontSize = 18.sp)
-        Spacer(Modifier.height(8.dp))
-        Text(
+        Text(state.plainMessage, color = Ink400, fontSize = 17.sp)
+        CallTimer(state)
+        Spacer(Modifier.height(10.dp))
+        StatusPill(
             PlainMessages.encryptionLabel(state.encrypted, cleartextTransport),
-            color = if (state.encrypted == true) Emerald400 else Amber400,
-            fontSize = 16.sp,
-        )
-        Spacer(Modifier.height(24.dp))
+            if (state.encrypted == true) Emerald400 else Amber400)
+        Spacer(Modifier.height(22.dp))
 
         val currentRoute = routes.firstOrNull { it.isCurrent }
-        Button(
-            onClick = { onRefreshRoutes(); showRoutes = !showRoutes },
-            colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50),
-            modifier = Modifier.fillMaxWidth().height(60.dp),
-        ) {
-            Text("🎧 ${currentRoute?.displayName ?: "Audio / অডিও"} ▾", fontSize = 18.sp)
+        Button(onClick = { onRefreshRoutes(); showRoutes = true },
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Ink50),
+            modifier = Modifier.fillMaxWidth().height(64.dp)
+                .semantics { contentDescription = "Audio route. Tap to change." }) {
+            Text("🎧  ${currentRoute?.displayName ?: "Audio / অডিও"}  ▾", fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold)
         }
-        if (showRoutes) {
-            routes.forEach { route ->
-                Button(
-                    onClick = { onPickRoute(route.id); showRoutes = false },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (route.isCurrent) Emerald600 else Navy800,
-                        contentColor = Ink50,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(56.dp),
-                ) {
-                    Text(
-                        (when (route.kind) {
-                            AudioRouteKind.BLUETOOTH -> "Bluetooth · "
-                            AudioRouteKind.SPEAKER -> "Speaker / স্পিকার · "
-                            AudioRouteKind.EARPIECE -> "Earpiece / কান · "
-                            AudioRouteKind.WIRED -> "Wired / তার · "
-                            AudioRouteKind.OTHER -> ""
-                        }) + route.displayName,
-                        fontSize = 17.sp,
-                    )
-                }
-            }
-            if (routes.none { it.kind == AudioRouteKind.BLUETOOTH }) {
-                Text("No Bluetooth headset connected. / কোনো ব্লুটুথ হেডসেট সংযুক্ত নেই।",
-                    color = Amber400, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(selected = state.muted, onClick = { onMute(!state.muted) },
-                label = { Text(if (state.muted) "Unmute / শব্দ চালু" else "Mute / শব্দ বন্ধ") })
+                label = { Text(if (state.muted) "Unmute / শব্দ চালু" else "Mute / শব্দ বন্ধ") },
+                modifier = Modifier.height(52.dp))
             FilterChip(selected = state.held, onClick = { onHold(!state.held) },
-                label = { Text(if (state.held) "Resume / আবার" else "Hold / হোল্ড") })
+                label = { Text(if (state.held) "Resume / আবার" else "Hold / হোল্ড") },
+                modifier = Modifier.height(52.dp))
             FilterChip(selected = showKeypad, onClick = { showKeypad = !showKeypad },
-                label = { Text("Keypad / কিপ্যাড") })
+                label = { Text("Keypad / কিপ্যাড") }, modifier = Modifier.height(52.dp))
         }
-
         if (showKeypad) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             listOf("123", "456", "789", "*0#").forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { k ->
-                        Button(
-                            onClick = { onDtmf(k) }, shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Navy800, contentColor = Ink50),
-                            modifier = Modifier.size(64.dp),
-                        ) { Text(k.toString(), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                        val source = rememberPressSource()
+                        Surface(onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDtmf(k)
+                            }, shape = CircleShape, color = Navy800, interactionSource = source,
+                            modifier = Modifier.size(64.dp).pressScale(source)) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(k.toString(), fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold, color = Ink50)
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
             }
         }
-
         Spacer(Modifier.weight(1f))
-        Button(
-            onClick = onHangUp, shape = RoundedCornerShape(999.dp),
+        Button(onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress); onHangUp()
+            }, shape = RoundedCornerShape(999.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Red500, contentColor = Ink50),
-            modifier = Modifier.fillMaxWidth().height(68.dp),
-        ) { Text("End call / কল শেষ করুন", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            modifier = Modifier.fillMaxWidth().height(68.dp)) {
+            Text("End call / কল শেষ করুন", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+
+    if (showRoutes) {
+        AlertDialog(
+            onDismissRequest = { showRoutes = false },
+            title = { Text("Audio route / শব্দ কোথায় যাবে") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    routes.forEach { route ->
+                        Button(onClick = { onPickRoute(route.id); showRoutes = false },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (route.isCurrent) Emerald600 else Navy800,
+                                contentColor = Ink50),
+                            modifier = Modifier.fillMaxWidth().height(58.dp)) {
+                            Text((when (route.kind) {
+                                AudioRouteKind.BLUETOOTH -> "🎧 Bluetooth · "
+                                AudioRouteKind.SPEAKER -> "🔊 Speaker / স্পিকার · "
+                                AudioRouteKind.EARPIECE -> "📱 Earpiece / কান · "
+                                AudioRouteKind.WIRED -> "🎧 Wired / তার · "
+                                AudioRouteKind.OTHER -> ""
+                            }) + route.displayName +
+                                if (route.isCurrent) "  ✓" else "", fontSize = 17.sp)
+                        }
+                    }
+                    if (routes.none { it.kind == AudioRouteKind.BLUETOOTH }) {
+                        Text("No Bluetooth headset connected. / কোনো ব্লুটুথ হেডসেট সংযুক্ত নেই।",
+                            color = Amber400)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showRoutes = false }) { Text("Close / বন্ধ") }
+            },
+        )
     }
 }
 
-/** Incoming screen: caller + account identity, big answer/decline. */
+/** Incoming: pulsing avatar, identity, big answer/decline. */
 @Composable
-fun IncomingCallScreen(
-    state: CallUiState,
-    onAnswer: () -> Unit,
-    onDecline: () -> Unit,
-) {
-    Column(
-        Modifier.fillMaxSize().padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(48.dp))
+fun IncomingCallScreen(state: CallUiState, onAnswer: () -> Unit, onDecline: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Column(Modifier.fillMaxSize().padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(40.dp))
         Surface(shape = RoundedCornerShape(999.dp), color = Navy800) {
-            Text(state.accountLabel, color = Ink50,
+            Text(state.accountLabel, color = Ink50, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         }
-        Spacer(Modifier.height(24.dp))
-        Text("Incoming call / ইনকামিং কল", color = Emerald400, fontSize = 20.sp)
+        Spacer(Modifier.height(28.dp))
+        AvatarInitial(state.remoteNumber, 110.dp, ring = true)
+        Spacer(Modifier.height(14.dp))
+        Text("Incoming call / ইনকামিং কল", color = Emerald400, fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold)
         Text(state.remoteNumber, fontSize = 44.sp, fontWeight = FontWeight.Bold,
             color = Ink50, textAlign = TextAlign.Center)
         Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            Button(
-                onClick = onDecline, shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = Red500, contentColor = Ink50),
-                modifier = Modifier.size(84.dp),
-            ) { Text("✕", fontSize = 30.sp, fontWeight = FontWeight.Bold) }
-            Button(
-                onClick = onAnswer, shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950),
-                modifier = Modifier.size(84.dp),
-            ) { Text("📞", fontSize = 30.sp) }
-        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Text("Decline / কাটুন", color = Ink400)
-            Text("Answer / ধরুন", color = Ink400)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val s1 = rememberPressSource()
+                Button(onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress); onDecline()
+                    }, shape = CircleShape, interactionSource = s1,
+                    colors = ButtonDefaults.buttonColors(containerColor = Red500, contentColor = Ink50),
+                    modifier = Modifier.size(88.dp).pressScale(s1)
+                        .semantics { contentDescription = "Decline call" }) {
+                    Text("✕", fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Decline / কাটুন", color = Ink400)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val s2 = rememberPressSource()
+                Button(onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress); onAnswer()
+                    }, shape = CircleShape, interactionSource = s2,
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald),
+                    modifier = Modifier.size(88.dp).pressScale(s2)
+                        .semantics { contentDescription = "Answer call" }) {
+                    Text("☎", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Answer / ধরুন", color = Ink400)
+            }
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(36.dp))
     }
 }
 
-/** Own SIP call log with account identity on every row. */
+/** Own SIP call log: cards, identity every row, warm empty state. */
 @Composable
 fun CallLogScreen(entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
@@ -185,29 +226,28 @@ fun CallLogScreen(entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (
                 fontWeight = FontWeight.Bold, color = Ink50)
         }
         if (entries.isEmpty()) {
-            Text("No calls yet. / এখনো কোনো কল নেই।", color = Ink400,
-                modifier = Modifier.padding(top = 24.dp))
+            EmptyState("No calls yet / এখনো কোনো কল নেই",
+                "Your TalkDak calls will live here, each with its account. / আপনার কল এখানে থাকবে, অ্যাকাউন্টসহ।")
         }
         val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH) }
-        LazyColumn {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(entries) { e ->
-                Button(
-                    onClick = { onCallBack(e.remoteNumber) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Navy800, contentColor = Ink50),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(
-                            (if (e.incoming) "↓ " else "↑ ") + e.remoteNumber,
-                            fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "${e.accountLabel} · ${e.status}" +
+                Surface(onClick = { onCallBack(e.remoteNumber) },
+                    shape = RoundedCornerShape(16.dp), color = Navy900,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AvatarInitial(e.remoteNumber, 48.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text((if (e.incoming) "↓ " else "↑ ") + e.remoteNumber,
+                                fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink50)
+                            Text("${e.accountLabel} · ${e.status}" +
                                 (if (e.durationSec > 0) " · ${e.durationSec}s" else "") +
                                 " · ${fmt.format(Date(e.atMs))}",
-                            color = Ink400, fontSize = 14.sp,
-                        )
+                                color = if (e.status == "missed" || e.status == "failed")
+                                    Red500 else Ink400, fontSize = 13.sp)
+                        }
+                        Text("☎", color = Emerald400, fontSize = 20.sp)
                     }
                 }
             }

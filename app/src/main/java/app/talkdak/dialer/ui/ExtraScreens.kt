@@ -11,6 +11,7 @@ import android.os.PowerManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -81,24 +82,31 @@ fun ContactsScreen(
             Spacer(Modifier.height(10.dp))
             val shown = ContactsRepository.search(contacts, query)
             if (shown.isEmpty()) {
-                Text(L.t(lang, "কোনো যোগাযোগ পাওয়া যায়নি।", "No contacts found."), color = Ink400)
+                EmptyState(L.t(lang, "কোনো যোগাযোগ পাওয়া যায়নি", "No contacts found"),
+                    L.t(lang, "নাম বা নম্বর দিয়ে খুঁজুন।", "Search by name or number."))
             }
-            LazyColumn {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(shown) { contact ->
                     val remembered = RouteMemory.recall(routeMemory, contact.number)
-                    Button(onClick = { chooserFor = contact },
-                        colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(contact.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text(contact.number + when (remembered) {
-                                CallRoute.Sim1 -> " · SIM1"
-                                CallRoute.Sim2 -> " · SIM2"
-                                is CallRoute.Sip -> " · " + (accounts
-                                    .firstOrNull { it.id == remembered.accountId }
-                                    ?.identityLabel ?: "SIP")
-                                null -> ""
-                            }, color = Ink400, fontSize = 14.sp)
+                    Surface(onClick = { chooserFor = contact },
+                        shape = RoundedCornerShape(16.dp), color = Navy900,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AvatarInitial(contact.name, 50.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(contact.name, fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold, color = Ink50)
+                                Text(contact.number + when (remembered) {
+                                    CallRoute.Sim1 -> " · SIM1"
+                                    CallRoute.Sim2 -> " · SIM2"
+                                    is CallRoute.Sip -> " · " + (accounts
+                                        .firstOrNull { it.id == remembered.accountId }
+                                        ?.identityLabel ?: "SIP")
+                                    null -> ""
+                                }, color = Ink400, fontSize = 14.sp)
+                            }
+                            Text("☎", color = Emerald400, fontSize = 20.sp)
                         }
                     }
                 }
@@ -134,10 +142,10 @@ fun ContactsScreen(
 @Composable
 fun RouteButtons(lang: String, accounts: List<SipAccountConfig>, onPick: (CallRoute) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { onPick(CallRoute.Sim1) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { onPick(CallRoute.Sim1) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text("SIM1")
         }
-        Button(onClick = { onPick(CallRoute.Sim2) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { onPick(CallRoute.Sim2) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text("SIM2")
         }
         accounts.forEach { account ->
@@ -233,10 +241,13 @@ fun DiagnosticsScreen(
 
 @Composable
 private fun DiagCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink50)
-        content()
+    Surface(shape = RoundedCornerShape(16.dp), color = Navy900,
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionHeader(title)
+            content()
+        }
     }
 }
 

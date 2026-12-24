@@ -13,10 +13,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -46,7 +62,7 @@ import app.talkdak.dialer.settings.SettingsStore
 import app.talkdak.dialer.ui.*
 import java.util.UUID
 
-private enum class Screen { DIALPAD, COUNTRIES, PROVIDERS, LOGIN, ACCOUNTS, CALLLOG, CONTACTS, SETTINGS, DIAGNOSTICS, IMPORT }
+private enum class Screen { WELCOME, DIALPAD, COUNTRIES, PROVIDERS, LOGIN, ACCOUNTS, CALLLOG, CONTACTS, SETTINGS, DIAGNOSTICS, IMPORT }
 
 class MainActivity : ComponentActivity() {
     private lateinit var engine: LinphoneSipEngine
@@ -136,10 +152,15 @@ private fun TalkDakApp(
     val settings = remember { SettingsStore(context) }
 
     var lang by remember { mutableStateOf(settings.language) }
+    var light by remember { mutableStateOf(settings.lightTheme) }
     var elder by remember { mutableStateOf(settings.elderMode) }
     var routeMemory by remember { mutableStateOf(settings.routeMemory()) }
     var screen by remember {
-        mutableStateOf(if (initialProvisioning != null) Screen.IMPORT else Screen.DIALPAD)
+        mutableStateOf(when {
+            initialProvisioning != null -> Screen.IMPORT
+            accountStore.loadAccounts().isEmpty() && !settings.welcomed -> Screen.WELCOME
+            else -> Screen.DIALPAD
+        })
     }
     var pack by remember { mutableStateOf<CountryPack?>(null) }
     var provider by remember { mutableStateOf<ProviderPreset?>(null) }
@@ -244,6 +265,7 @@ private fun TalkDakApp(
         Density(baseDensity.density, baseDensity.fontScale * if (elder) 1.3f else 1f)
     }
     CompositionLocalProvider(LocalDensity provides density) {
+    TalkDakTheme(light) {
     Surface(Modifier.fillMaxSize(), color = Navy950) {
         when {
             callState.phase == CallPhase.INCOMING -> IncomingCallScreen(
@@ -269,7 +291,13 @@ private fun TalkDakApp(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 }
                 Box(Modifier.weight(1f)) {
-                when (screen) {
+                AnimatedContent(targetState = screen, label = "screen",
+                    transitionSpec = { (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 12 })
+                        .togetherWith(fadeOut(tween(150))) }) { currentScreen ->
+                when (currentScreen) {
+                Screen.WELCOME -> WelcomeScreen(lang,
+                    onAdd = { settings.welcomed = true; screen = Screen.COUNTRIES },
+                    onSkip = { settings.welcomed = true; screen = Screen.DIALPAD })
                 Screen.DIALPAD -> DialpadScreen(
                     packs = packs, lang = lang, initialNumber = initialNumber ?: "",
                     selected = selected, accounts = accounts,
@@ -357,7 +385,8 @@ private fun TalkDakApp(
                     },
                 )
                 Screen.SETTINGS -> SettingsScreen(
-                    lang = lang, elder = elder,
+                    lang = lang, elder = elder, light = light,
+                    onLight = { settings.lightTheme = it; light = it },
                     isDefaultDialer = SimCaller.isDefaultDialer(context),
                     onBack = { screen = Screen.DIALPAD },
                     onLanguage = { settings.language = it; lang = it },
@@ -376,6 +405,7 @@ private fun TalkDakApp(
                 )
                 }
                 }
+                }
                 // Bottom navigation: every tab works.
                 NavigationBar(containerColor = Navy900) {
                     listOf(
@@ -391,11 +421,11 @@ private fun TalkDakApp(
                                 if (target == Screen.CALLLOG) logEntries = callLogStore.load()
                                 screen = target
                             },
-                            icon = { Text(when (target) {
-                                Screen.DIALPAD -> "⌨"; Screen.CONTACTS -> "👤"
-                                Screen.CALLLOG -> "🕘"; Screen.ACCOUNTS -> "📞"
-                                else -> "⚙"
-                            }) },
+                            icon = { NavGlyph(when (target) {
+                                Screen.DIALPAD -> 0; Screen.CONTACTS -> 1
+                                Screen.CALLLOG -> 2; Screen.ACCOUNTS -> 3
+                                else -> 4
+                            }, screen == target) },
                             label = { Text(label) },
                         )
                     }
@@ -404,11 +434,12 @@ private fun TalkDakApp(
         }
     }
     }
+    }
 }
 
 @Composable
 private fun SettingsScreen(
-    lang: String, elder: Boolean, isDefaultDialer: Boolean,
+    lang: String, elder: Boolean, light: Boolean, onLight: (Boolean) -> Unit, isDefaultDialer: Boolean,
     onBack: () -> Unit, onLanguage: (String) -> Unit, onElder: (Boolean) -> Unit,
     onDefaultDialer: () -> Unit, onDiagnostics: () -> Unit, onImport: () -> Unit,
     backupData: () -> BackupData,
@@ -437,7 +468,19 @@ private fun SettingsScreen(
         ScreenHeader(L.t(lang, "সেটিংস", "Settings"), onBack)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                Text(L.t(lang, "ভাষা", "Language"), fontWeight = FontWeight.Bold, color = Ink50)
+                SectionHeader(L.t(lang, "চেহারা", "Appearance"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L.t(lang, "হালকা থিম", "Light theme"),
+                            fontWeight = FontWeight.Bold, color = Ink50)
+                        Text(L.t(lang, "ডার্কই TalkDak-এর আসল রূপ; হালকা থিম দিনের আলোয় ভালো।",
+                            "Dark is the flagship look; light suits bright daylight."), color = Ink400)
+                    }
+                    Switch(checked = light, onCheckedChange = onLight)
+                }
+            }
+            item {
+                SectionHeader(L.t(lang, "ভাষা", "Language"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = lang == "bn", onClick = { onLanguage("bn") },
                         label = { Text("বাংলা") })
@@ -457,8 +500,7 @@ private fun SettingsScreen(
                 }
             }
             item {
-                Text(L.t(lang, "ডিফল্ট ডায়ালার", "Default dialer"),
-                    fontWeight = FontWeight.Bold, color = Ink50)
+                SectionHeader(L.t(lang, "ডিফল্ট ডায়ালার", "Default dialer"))
                 Text(if (isDefaultDialer) L.t(lang, "✓ TalkDak ডিফল্ট ডায়ালার।",
                         "✓ TalkDak is the default dialer.")
                     else L.t(lang, "ঐচ্ছিক। SIM1/SIM2/SIP এক জায়গায় পেতে চালু করুন।",
@@ -475,8 +517,7 @@ private fun SettingsScreen(
                 }
             }
             item {
-                Text(L.t(lang, "এনক্রিপ্ট করা ব্যাকআপ", "Encrypted backup"),
-                    fontWeight = FontWeight.Bold, color = Ink50)
+                SectionHeader(L.t(lang, "এনক্রিপ্ট করা ব্যাকআপ", "Encrypted backup"))
                 Text(L.t(lang,
                     "অ্যাকাউন্ট ও পাসওয়ার্ড আপনার পাসওয়ার্ডে এনক্রিপ্ট হয়ে সংরক্ষিত হবে। আমরা কিছু রাখি না।",
                     "Accounts and passwords are encrypted with your password. We store nothing."),
@@ -525,7 +566,7 @@ private fun SettingsScreen(
                 }
             }
             item {
-                Text(L.t(lang, "সম্পর্কে", "About"), fontWeight = FontWeight.Bold, color = Ink50)
+                SectionHeader(L.t(lang, "সম্পর্কে", "About"))
                 Text("TalkDak টকডাক — " + L.t(lang,
                     "সবার জন্য ফ্রি, ওপেন-সোর্স SIP ডায়ালার। কোনো বিজ্ঞাপন নেই, পেওয়াল নেই। আপনার পাসওয়ার্ড কখনো আমাদের সার্ভারে যায় না — সার্ভারই নেই।",
                     "free, open-source SIP dialer for every provider. No ads, no paywall. Your password never reaches our server — there is no server."),
@@ -591,7 +632,7 @@ private fun ImportScreen(
                     }
                     onProvisioning(initial, matched)
                 }, modifier = Modifier.fillMaxWidth().height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950)) {
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald)) {
                     Text(L.t(lang, "এই সেটআপ ব্যবহার করুন", "Use this setup"), fontWeight = FontWeight.Bold)
                 }
             }
@@ -633,7 +674,7 @@ private fun ImportScreen(
                     else onBackupRestored(data)
                 }, enabled = fileText.isNotBlank() && password.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950)) {
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald)) {
                     Text(L.t(lang, "ফিরিয়ে আনুন", "Restore"), fontWeight = FontWeight.Bold)
                 }
             }
@@ -642,6 +683,65 @@ private fun ImportScreen(
     }
 }
 
+
+/** First impression: brand hero, promise, 3 steps, trust chips. */
+@Composable
+private fun WelcomeScreen(lang: String, onAdd: () -> Unit, onSkip: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        TDMark(120.dp)
+        Spacer(Modifier.height(18.dp))
+        Text("TalkDak টকডাক", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink50)
+        Spacer(Modifier.height(6.dp))
+        Text(L.t(lang, "আপনার কল, আপনার প্রোভাইডার, আপনার ফোন।",
+                "Your call, your provider, your phone."),
+            color = Emerald400, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center)
+        Text(L.t(lang, "SIM-এর পাশে সব IP-কল অ্যাকাউন্ট — এক ডায়ালারে।",
+                "Every IP-call account beside your SIM — one dialer."),
+            color = Ink400, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(22.dp))
+        listOf(
+            "1" to L.t(lang, "দেশ ও প্রোভাইডার বাছুন", "Pick country & provider"),
+            "2" to L.t(lang, "নম্বর + পাসওয়ার্ড দিন", "Enter number + password"),
+            "3" to L.t(lang, "কল করুন — ব্লুটুথ হেডসেট নাম ধরে", "Call — Bluetooth headset by name"),
+        ).forEach { (n, label) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(Emerald400),
+                    contentAlignment = Alignment.Center) {
+                    Text(n, color = OnEmerald, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(label, color = Ink50, fontSize = 17.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TrustChip(L.t(lang, "চিরকাল ফ্রি", "Free forever"))
+            TrustChip(L.t(lang, "পাসওয়ার্ড আপনার কাছেই", "No credential custody"))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TrustChip("Bluetooth ✓")
+            TrustChip(L.t(lang, "কোনো বিজ্ঞাপন নেই", "No ads"))
+        }
+        Spacer(Modifier.height(26.dp))
+        Button(onClick = onAdd, shape = RoundedCornerShape(999.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald),
+            modifier = Modifier.fillMaxWidth().height(64.dp)) {
+            Text(L.t(lang, "অ্যাকাউন্ট যোগ করুন", "Add my account"),
+                fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        }
+        TextButton(onClick = onSkip, modifier = Modifier.height(52.dp)) {
+            Text(L.t(lang, "আগে SIM দিয়ে ডায়াল করুন", "Dial with SIM first"), color = Ink400)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DialpadScreen(
     packs: List<CountryPack>,
@@ -661,24 +761,42 @@ private fun DialpadScreen(
     val emergency = EmergencyNumbers.isEmergency(number)
     Column(Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("TalkDak টকডাক", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50)
-        Spacer(Modifier.height(12.dp))
-        AssistChip(onClick = onAccounts, label = {
-            Text(
-                when (val r = route) {
-                    CallRoute.Sim1 -> "SIM1"
-                    CallRoute.Sim2 -> "SIM2"
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TDMark(40.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("TalkDak টকডাক", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50)
+        }
+        Spacer(Modifier.height(14.dp))
+        // Account identity card: who will place this call, live state honest.
+        Surface(onClick = onAccounts, shape = RoundedCornerShape(16.dp), color = Navy900,
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = "Calling account. Tap to manage accounts." }) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                AvatarInitial(when (val r = route) {
+                    CallRoute.Sim1 -> "1"; CallRoute.Sim2 -> "2"
                     is CallRoute.Sip -> accounts.firstOrNull { it.id == r.accountId }
-                        ?.identityLabel ?: selected?.identityLabel
-                        ?: stringResource(R.string.no_account_yet)
-                } + if (route is CallRoute.Sip) when (regState?.state) {
-                    RegistrationState.ONLINE -> " · Online"
-                    RegistrationState.REGISTERING -> " · Connecting…"
-                    RegistrationState.FAILED -> " · Failed"
-                    else -> ""
-                } else ""
-            )
-        })
+                        ?.providerName ?: selected?.providerName ?: "T"
+                }, 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(when (val r = route) {
+                        CallRoute.Sim1 -> "SIM1"; CallRoute.Sim2 -> "SIM2"
+                        is CallRoute.Sip -> accounts.firstOrNull { it.id == r.accountId }
+                            ?.identityLabel ?: selected?.identityLabel
+                            ?: stringResource(R.string.no_account_yet)
+                    }, color = Ink50, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(L.t(lang, "এই অ্যাকাউন্ট থেকে কল যাবে", "Calls go from this account"),
+                        color = Ink400, fontSize = 13.sp)
+                }
+                if (route is CallRoute.Sip) when (regState?.state) {
+                    RegistrationState.ONLINE -> StatusPill("Online", Emerald400, pulsing = true)
+                    RegistrationState.REGISTERING -> StatusPill("Connecting…", Amber400)
+                    RegistrationState.FAILED -> StatusPill("Failed", Red500)
+                    else -> StatusPill("—", Ink400)
+                }
+            }
+        }
         if (detected != null && number.isNotEmpty()) {
             Text("${detected.nameLocal} ${detected.prefixes.firstOrNull() ?: ""}",
                 color = Ink400, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
@@ -712,32 +830,65 @@ private fun DialpadScreen(
                 color = Amber400, textAlign = TextAlign.Center)
         }
         Text(number.ifEmpty { stringResource(R.string.dial_hint) },
-            fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Ink50,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(16.dp))
-        val keys = listOf("1","2","3","4","5","6","7","8","9","*","0","#")
+            fontSize = 44.sp, fontWeight = FontWeight.Bold,
+            color = if (number.isEmpty()) Ink400 else Ink50,
+            textAlign = TextAlign.Center, maxLines = 1,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp)
+                .semantics { contentDescription = "Number to call: $number" })
+        val haptics = LocalHapticFeedback.current
+        val keys = listOf(
+            "1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL",
+            "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ",
+            "*" to "", "0" to "+", "#" to "")
         keys.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { k ->
-                    Button(onClick = { number += k }, shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50),
-                        modifier = Modifier.size(72.dp)) {
-                        Text(k, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                row.forEach { (k, sub) ->
+                    val source = rememberPressSource()
+                    Surface(onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            number += k
+                        }, shape = CircleShape, color = Navy800,
+                        interactionSource = source,
+                        modifier = Modifier.size(76.dp).pressScale(source)
+                            .semantics { contentDescription = "Key $k" }) {
+                        Column(Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center) {
+                            Text(k, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Ink50)
+                            if (sub.isNotEmpty()) Text(sub, fontSize = 10.sp, color = Ink400,
+                                fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { number = number.dropLast(1) }) { Text("⌫", fontSize = 20.sp) }
+            Box(Modifier.size(64.dp).clip(CircleShape)
+                .combinedClickable(
+                    onClick = { number = number.dropLast(1) },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        number = ""
+                    })
+                .semantics { contentDescription = "Delete digit. Long press clears all." },
+                contentAlignment = Alignment.Center) {
+                Text("⌫", fontSize = 26.sp, color = Ink50)
+            }
+            val callSource = rememberPressSource()
             Button(
-                onClick = { if (DialRules.isCallable(number) || emergency) onCall(number, route) },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (DialRules.isCallable(number) || emergency) onCall(number, route)
+                },
                 enabled = number.isNotBlank() &&
                     (route !is CallRoute.Sip || selected != null || emergency),
                 shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950),
-                modifier = Modifier.height(64.dp).width(180.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald),
+                interactionSource = callSource,
+                modifier = Modifier.height(68.dp).width(200.dp).pressScale(callSource),
             ) {
-                Text(stringResource(R.string.call), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("☎  " + stringResource(R.string.call), fontSize = 21.sp, fontWeight = FontWeight.Bold)
             }
         }
         if (selected == null && route is CallRoute.Sip) {
@@ -758,7 +909,8 @@ private fun CountryScreen(packs: List<CountryPack>, onPick: (CountryPack) -> Uni
             items(packs) { p ->
                 Button(onClick = { onPick(p) },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Ink50)) {
                     Text("${p.nameLocal} / ${p.nameEn} · ${p.providers.size} providers")
                 }
             }
@@ -911,7 +1063,7 @@ private fun LoginScreen(
             },
             enabled = username.isNotBlank() && password.isNotBlank() &&
                 (oneTap || server.isNotBlank()),
-            colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950),
+            colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald),
             modifier = Modifier.fillMaxWidth().height(60.dp),
         ) {
             Text(stringResource(R.string.connect), fontSize = 19.sp, fontWeight = FontWeight.Bold)
@@ -945,67 +1097,84 @@ private fun AccountsScreen(
     onAdd: () -> Unit,
     onBack: () -> Unit,
 ) {
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Back / পেছনে") }
             Text("SIP accounts / SIP অ্যাকাউন্ট", fontSize = 22.sp,
                 fontWeight = FontWeight.Bold, color = Ink50)
         }
-        Text("Beside SIM1 / SIM2. Tap to make active. / SIM1/SIM2-এর পাশে। সক্রিয় করতে ট্যাপ করুন।",
+        Text("Beside SIM1 / SIM2. Tap a card to make it active. / SIM1/SIM2-এর পাশে। সক্রিয় করতে কার্ডে ট্যাপ করুন।",
             color = Ink400, fontSize = 14.sp)
+        Spacer(Modifier.height(10.dp))
         if (accounts.isEmpty()) {
-            Text("No SIP account yet. Add one — number + password only for verified providers. / এখনো SIP অ্যাকাউন্ট নেই। যোগ করুন।",
-                color = Amber400, modifier = Modifier.padding(vertical = 16.dp))
+            EmptyState("No SIP account yet / এখনো SIP অ্যাকাউন্ট নেই",
+                "Add your provider account — number + password. It sits beside SIM1/SIM2, always visible. / প্রোভাইডার অ্যাকাউন্ট যোগ করুন — নম্বর + পাসওয়ার্ড।")
+            Button(onClick = onAdd, shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald),
+                modifier = Modifier.fillMaxWidth().height(64.dp)) {
+                Text(stringResource(R.string.add_account), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
         }
-        LazyColumn {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(accounts) { account ->
                 val state = regStates[account.id]
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                ) {
-                    Button(
-                        onClick = { onSelect(account.id) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (account.id == selectedId) Emerald600 else Navy800,
-                            contentColor = Ink50,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(account.identityLabel, fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold)
-                            Text(
-                                "${account.server} · ${account.transport.uppercase()}" +
-                                    when (state?.state) {
-                                        RegistrationState.ONLINE -> " · Online"
-                                        RegistrationState.REGISTERING -> " · Connecting…"
-                                        RegistrationState.FAILED -> " · Failed"
-                                        else -> ""
-                                    },
-                                color = Ink400, fontSize = 14.sp,
-                            )
+                val active = account.id == selectedId
+                Surface(onClick = { onSelect(account.id) },
+                    shape = RoundedCornerShape(16.dp), color = Navy900,
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = "Account ${account.identityLabel}" }) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AvatarInitial(account.providerName, 52.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(account.identityLabel, fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold, color = Ink50)
+                                Text("${account.server} · ${account.transport.uppercase()}",
+                                    color = Ink400, fontSize = 13.sp)
+                            }
+                            when (state?.state) {
+                                RegistrationState.ONLINE -> StatusPill("Online", Emerald400, pulsing = true)
+                                RegistrationState.REGISTERING -> StatusPill("Connecting…", Amber400)
+                                RegistrationState.FAILED -> StatusPill("Failed", Red500)
+                                else -> StatusPill("—", Ink400)
+                            }
                         }
-                    }
-                    Row {
-                        account.rechargeUrl?.let { url ->
-                            val ctx = LocalContext.current
-                            TextButton(onClick = {
-                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(url))) }
-                            }) { Text("Balance / ব্যালেন্স") }
+                        if (active) Text("✓ Active / সক্রিয়", color = Emerald400,
+                            fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 8.dp))
+                        state?.takeIf { it.state == RegistrationState.FAILED }?.let {
+                            Text(it.plainMessage, color = Red500, fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 6.dp))
                         }
-                        TextButton(onClick = { onReconnect(account) }) {
-                            Text("Reconnect / আবার সংযোগ")
-                        }
-                        TextButton(onClick = { onDelete(account.id) }) {
-                            Text("Delete / মুছুন", color = Red500)
+                        Row {
+                            account.rechargeUrl?.let { url ->
+                                val ctx = LocalContext.current
+                                TextButton(onClick = {
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url))) }
+                                }) { Text("Balance / ব্যালেন্স") }
+                            }
+                            TextButton(onClick = { onReconnect(account) }) {
+                                Text("Reconnect / আবার সংযোগ")
+                            }
+                            TextButton(onClick = { onDelete(account.id) }) {
+                                Text("Delete / মুছুন", color = Red500)
+                            }
                         }
                     }
                 }
             }
+            item { Spacer(Modifier.height(84.dp)) }
         }
-        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text(stringResource(R.string.add_account), fontWeight = FontWeight.Bold)
+    }
+    if (accounts.isNotEmpty()) {
+        FloatingActionButton(onClick = onAdd, containerColor = Emerald400, contentColor = OnEmerald,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(64.dp)
+                .semantics { contentDescription = "Add account" }) {
+            Text("+", fontSize = 30.sp, fontWeight = FontWeight.Bold)
         }
+    }
     }
 }

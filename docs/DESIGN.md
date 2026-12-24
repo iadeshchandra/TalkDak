@@ -65,3 +65,27 @@ emerald-600 primary. Both themes ship; dark is the flagship look.
 Wordmark টকডাক with a call-arc mark: the ড carries a sound arc, emerald on
 navy. No generic green phone glyph borrowed from stock dialers. Vector
 master first, then adaptive icon + monochrome themed variant.
+
+## Attraction pass (2026-12-24, owner: daily-use app must attract + retain)
+
+- **First impression:** welcome hero — drawn TD+handset mark, promise
+  "আপনার কল, আপনার প্রোভাইডার, আপনার ফোন।", 3-step add-account visual,
+  trust chips (free forever, no custody, Bluetooth, no ads). Skip door
+  to SIM dialling always visible; never trap a new user.
+- **Dialpad is the home people live in:** account identity card with
+  pulsing ONLINE dot (honest states only), 44sp number, 76dp keys with
+  T9 letters, press-scale + haptics, backspace long-press clears,
+  hero emerald call button. Route chips SIM1/SIM2/SIP always visible.
+- **Cards everywhere:** 16dp radius, provider/contact avatar initials,
+  status pills, warm empty states with the TD mark — never a blank void.
+- **Call screens feel alive, stay honest:** pulsing avatar ring, live
+  timer, encryption pill (amber when cleartext), route picker sheet
+  with headset names + icons, 88dp answer/decline.
+- **Motion explains state:** 150–250ms screen fade/slide, press scale,
+  status pulse. No decorative animation that delays a call action.
+- **Light theme** mirrors tokens on warm paper (#FAF9F6), emerald-600
+  primary; dark remains flagship default. Elder 130% intact in both.
+- **Accessibility:** 48dp+ targets (56–88dp call controls), content
+  descriptions on keys/routes/answer/decline, AA contrast both themes.
+- Icon law updated: TD + calling handset + sound arcs (owner-locked
+  2026-12-24) supersedes the ড mark direction above.

@@ -14,6 +14,14 @@ class SettingsStore(context: Context) {
         get() = prefs.getString("language", "bn") ?: "bn"
         set(v) { prefs.edit().putString("language", v).apply() }
 
+    var lightTheme: Boolean
+        get() = prefs.getBoolean("light_theme", false)
+        set(v) { prefs.edit().putBoolean("light_theme", v).apply() }
+
+    var welcomed: Boolean
+        get() = prefs.getBoolean("welcomed", false)
+        set(v) { prefs.edit().putBoolean("welcomed", v).apply() }
+
     var elderMode: Boolean
         get() = prefs.getBoolean("elder_mode", false)
         set(v) { prefs.edit().putBoolean("elder_mode", v).apply() }
