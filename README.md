@@ -78,3 +78,5 @@ TalkDak is a flagship open-source product by
 [SyncOps Studio](https://syncopsstudio.web.app), beside
 [TypeMova](https://github.com/iadeshchandra/TypeMova), the free open-source
 keyboard. Same law for both: free forever, open forever.
+
+Easy testing: see docs/TESTING.md
