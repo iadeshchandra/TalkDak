@@ -37,3 +37,11 @@ jobs:
         with:
           name: talkdak-debug-apks
           path: app/build/outputs/apk/**/debug/*.apk
+      - name: Upload to Appetize (browser test)
+        if: ${{ secrets.APPETIZE_API_KEY != '' }}
+        env:
+          APPETIZE_API_KEY: ${{ secrets.APPETIZE_API_KEY }}
+        run: |
+          APK=$(find app/build/outputs/apk -name 'app-play-debug.apk' | head -1)
+          curl -s -F "file=@$APK" -F "platform=android" https://$APPETIZE_API_KEY@api.appetize.io/v1/apps | tee appetize.json
+          echo "Appetize response saved in log above"
