@@ -1,7 +1,7 @@
 # TalkDak brand kit
 
-Locked by owner 2026-12-24: **A — TD monogram** (Bangla-letter mark
-excluded at owner direction). T in white, D in emerald #34D399, sound
+Locked by owner 2026-12-24: **TD + calling handset** (Bangla-letter mark
+excluded at owner direction; calling sign required as a dialer). T in white, D in emerald #34D399, handset riding the D, sound
 arcs calling out, deep navy #020617 ground. Works in every country,
 readable at 48px, no font dependency in the vector master.
 
