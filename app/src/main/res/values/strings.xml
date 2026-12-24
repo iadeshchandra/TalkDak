@@ -13,4 +13,12 @@
     <string name="no_account_yet">No SIP account yet / এখনো SIP অ্যাকাউন্ট নেই</string>
     <string name="settings_unconfirmed">Settings being confirmed / সেটিংস যাচাই চলছে</string>
     <string name="unencrypted_warning">This provider uses unencrypted UDP. Calls will not be encrypted. / এই প্রোভাইডার এনক্রিপশন ছাড়া UDP ব্যবহার করে। কল এনক্রিপ্ট হবে না।</string>
+    <string name="contacts">Contacts / যোগাযোগ</string>
+    <string name="settings">Settings / সেটিংস</string>
+    <string name="diagnostics">Diagnostics / সমস্যা নির্ণয়</string>
+    <string name="elder_mode">Elder mode / বড় লেখা</string>
+    <string name="emergency_sim">Emergency — via SIM, never SIP / জরুরি — SIM দিয়ে, কখনো SIP নয়</string>
+    <string name="balance">Balance / ব্যালেন্স</string>
+    <string name="backup">Encrypted backup / এনক্রিপ্ট করা ব্যাকআপ</string>
+    <string name="import_code">Import setup code / সেটআপ কোড আমদানি</string>
 </resources>

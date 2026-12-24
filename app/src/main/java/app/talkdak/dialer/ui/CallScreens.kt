@@ -43,7 +43,10 @@ fun InCallScreen(
     ) {
         Spacer(Modifier.height(24.dp))
         // Account identity: which provider+number this call belongs to.
-        AssistChip(onClick = {}, label = { Text(state.accountLabel) })
+        Surface(shape = RoundedCornerShape(999.dp), color = Navy800) {
+            Text(state.accountLabel, color = Ink50,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+        }
         Spacer(Modifier.height(16.dp))
         Text(state.remoteNumber, fontSize = 40.sp, fontWeight = FontWeight.Bold,
             color = Ink50, textAlign = TextAlign.Center)
@@ -140,7 +143,10 @@ fun IncomingCallScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(48.dp))
-        AssistChip(onClick = {}, label = { Text(state.accountLabel) })
+        Surface(shape = RoundedCornerShape(999.dp), color = Navy800) {
+            Text(state.accountLabel, color = Ink50,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+        }
         Spacer(Modifier.height(24.dp))
         Text("Incoming call / ইনকামিং কল", color = Emerald400, fontSize = 20.sp)
         Text(state.remoteNumber, fontSize = 44.sp, fontWeight = FontWeight.Bold,

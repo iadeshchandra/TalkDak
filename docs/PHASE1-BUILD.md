@@ -150,3 +150,45 @@ Still stub / device-proof owed:
    (never password) → first verified preset → real registration test.
 4. Wire AccountListener + in-call screen + Bluetooth route picker UI.
 5. Owner device proof: real call, mid-call Bluetooth switch, screen-off ring.
+
+## Finish-the-app batch (2026-12-24, code-complete, device proof open)
+
+Owner order: finish the app first, then test. Implemented locally, NOT
+pushed in this batch, compile proof = next CI. No new dependencies.
+
+- Contacts (ui/ExtraScreens.kt, contacts/ContactsRepository.kt): optional
+  READ_CONTACTS asked in-app only; core works without. Search name/number,
+  tap opens SIM1/SIM2/SIP-account chooser with account identity, choice
+  remembered per contact (settings/SettingsStore.kt + core/Routes.kt).
+- Default-dialer role (core/SimCaller.kt): RoleManager ROLE_DIALER request
+  from Settings, ACTION_DIAL tel: intent in manifest, SIM1/SIM2 calls via
+  TelecomManager.placeCall with the SIM's PhoneAccountHandle (CALL_PHONE
+  asked in-app). Emergency numbers (999/112/911/…) ALWAYS hand to the
+  system dialer — never SIP, overriding any remembered route; unit-tested.
+  Honest scope: full InCallService UI for SIM calls is not built; the role
+  request may be refused by Android until that lands — device proof owed.
+- Provisioning: talkdak://add deep link handled on cold + warm start,
+  paste-code import (QR scan NOT built — no camera dep added; paste is the
+  honest path, stated in-app). Codes never carry passwords.
+- Encrypted backup (account/Backup.kt): PBKDF2-HMAC-SHA256 150k ->
+  AES-256-GCM, export via share sheet or file picker, import via file or
+  paste + password. Wrong password = null, never partial. Unit-tested.
+- Elder mode: persisted toggle, 130% font scale via LocalDensity.
+- Diagnostics: per-account registration state, network type,
+  battery-optimisation status + per-OEM guidance (Xiaomi/Samsung/
+  Oppo-family/Huawei/generic) BN+EN, paired Bluetooth names, re-check.
+- Settings: BN/EN language toggle (persisted; nav/settings/diagnostics/
+  contacts honour it, older screens remain bilingual), elder mode,
+  default-dialer, diagnostics, backup, import, about/AGPL/donations
+  placeholder stated honestly (no fake button).
+- Balance/recharge link-out: user-entered URL per account (login field +
+  provisioning param), shown on account card, opens provider page.
+  Link-out only, never custody.
+- Polish: bottom navigation (Dial/Contacts/Log/Accounts/Settings, all
+  working), empty states, notice bar, no dead controls.
+
+Compile risks (uncompiled locally, no Java in VM): RoleManager/Telecom
+APIs (minSdk 28 guards present), ActivityResultContracts.CreateDocument,
+NavigationBar/AlertDialog Material3 shapes, LocalDensity override,
+ContactsContract query. Pure logic (backup crypto, route memory,
+emergency, provisioning) is unit-tested in FinishBatchTest.

@@ -21,6 +21,8 @@ data class SipAccountConfig(
     val server: String,
     val port: Int?,
     val transport: String, // udp | tcp | tls
+    /** User-entered balance/recharge page. Link-out only, never custody. */
+    val rechargeUrl: String? = null,
 ) {
     /** Account identity shown everywhere (teardown requirement). */
     val identityLabel: String get() = "$providerName · $username"

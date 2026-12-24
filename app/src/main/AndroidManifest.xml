@@ -14,9 +14,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Deliberately NOT requested: SMS (never), READ_CALL_LOG (core works
-         without it), READ_CONTACTS (until contacts phase, opt-in),
-         CAMERA (no-video SDK flavour). -->
+    <!-- Optional, asked in-app only when the user opens the feature:
+         contacts list and SIM calling. Core SIP dialer works without both. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Deliberately NOT requested: SMS (never), READ_CALL_LOG (own SIP log
+         only), CAMERA (no QR scan yet; paste-code provisioning instead). -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -37,6 +40,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Default-dialer role requires handling ACTION_DIAL -->
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tel" />
             </intent-filter>
             <!-- talkdak://add?provider=bd/bangla-call (preset deep link) -->
             <intent-filter>

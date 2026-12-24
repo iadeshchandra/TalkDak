@@ -10,7 +10,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,11 +37,16 @@ import app.talkdak.dialer.account.AccountStore
 import app.talkdak.dialer.account.CallLogEntry
 import app.talkdak.dialer.account.CallLogStore
 import app.talkdak.dialer.core.*
+import app.talkdak.dialer.account.BackupCrypto
+import app.talkdak.dialer.account.BackupData
+import app.talkdak.dialer.account.BackupJson
 import app.talkdak.dialer.preset.*
+import app.talkdak.dialer.settings.L
+import app.talkdak.dialer.settings.SettingsStore
 import app.talkdak.dialer.ui.*
 import java.util.UUID
 
-private enum class Screen { DIALPAD, COUNTRIES, PROVIDERS, LOGIN, ACCOUNTS, CALLLOG }
+private enum class Screen { DIALPAD, COUNTRIES, PROVIDERS, LOGIN, ACCOUNTS, CALLLOG, CONTACTS, SETTINGS, DIAGNOSTICS, IMPORT }
 
 class MainActivity : ComponentActivity() {
     private lateinit var engine: LinphoneSipEngine
@@ -50,7 +59,9 @@ class MainActivity : ComponentActivity() {
         requestCallPermissions()
         engine = LinphoneSipEngine(this)
         engine.start()
-        setContent { TalkDakTheme { TalkDakApp(engine) } }
+        val initialProvisioning = intent?.dataString?.let { ProvisioningParser.parse(it) }
+        val initialNumber = intent?.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart
+        setContent { TalkDakTheme { TalkDakApp(engine, initialProvisioning, initialNumber) } }
     }
 
     private fun requestCallPermissions() {
@@ -61,6 +72,14 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent); setIntent(intent)
+        // Deep link while running: restart composition with the code.
+        val prov = intent.dataString?.let { ProvisioningParser.parse(it) }
+        val number = intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart
+        setContent { TalkDakTheme { TalkDakApp(engine, prov, number) } }
     }
 
     override fun onDestroy() { engine.stop(); super.onDestroy() }
@@ -105,16 +124,27 @@ object IncomingCallNotifier {
 }
 
 @Composable
-private fun TalkDakApp(engine: LinphoneSipEngine) {
+private fun TalkDakApp(
+    engine: LinphoneSipEngine,
+    initialProvisioning: Provisioning? = null,
+    initialNumber: String? = null,
+) {
     val context = LocalContext.current
     val packs = remember { PresetRepository(context).loadPacks() }
     val accountStore = remember { AccountStore(context) }
     val callLogStore = remember { CallLogStore(context) }
+    val settings = remember { SettingsStore(context) }
 
-    var screen by remember { mutableStateOf(Screen.DIALPAD) }
+    var lang by remember { mutableStateOf(settings.language) }
+    var elder by remember { mutableStateOf(settings.elderMode) }
+    var routeMemory by remember { mutableStateOf(settings.routeMemory()) }
+    var screen by remember {
+        mutableStateOf(if (initialProvisioning != null) Screen.IMPORT else Screen.DIALPAD)
+    }
     var pack by remember { mutableStateOf<CountryPack?>(null) }
     var provider by remember { mutableStateOf<ProviderPreset?>(null) }
     var manualMode by remember { mutableStateOf(false) }
+    var provisioning by remember { mutableStateOf(initialProvisioning) }
     var accounts by remember { mutableStateOf(accountStore.loadAccounts()) }
     var selectedId by remember { mutableStateOf(accountStore.selectedId()) }
     var regStates by remember { mutableStateOf<Map<String, ConnectResult>>(emptyMap()) }
@@ -122,8 +152,48 @@ private fun TalkDakApp(engine: LinphoneSipEngine) {
     var routes by remember { mutableStateOf<List<AudioRoute>>(emptyList()) }
     var logEntries by remember { mutableStateOf(callLogStore.load()) }
     var lastLoggedKey by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
 
     val selected = accounts.firstOrNull { it.id == selectedId } ?: accounts.firstOrNull()
+
+    val callPhoneLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) notice = L.t(lang,
+            "SIM কলের অনুমতি দেওয়া হয়নি। SIP কল অনুমতি ছাড়াই চলবে।",
+            "SIM calling permission denied. SIP calling still works.")
+    }
+    val roleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()) { }
+
+    fun placeCall(number: String, route: CallRoute, rememberIt: Boolean = true) {
+        val normalised = DialRules.normalise(number)
+        if (EmergencyNumbers.isEmergency(number)) {
+            SimCaller.dialEmergency(context, number); return
+        }
+        if (rememberIt) {
+            settings.rememberRoute(number, route)
+            routeMemory = settings.routeMemory()
+        }
+        when (route) {
+            CallRoute.Sim1, CallRoute.Sim2 -> {
+                if (!SimCaller.hasCallPhone(context)) {
+                    callPhoneLauncher.launch(Manifest.permission.CALL_PHONE)
+                    notice = L.t(lang, "SIM কলের অনুমতি দিন, তারপর আবার কল করুন।",
+                        "Allow SIM calling, then tap call again.")
+                } else if (!SimCaller.callViaSim(context, normalised,
+                        if (route == CallRoute.Sim1) 0 else 1)) {
+                    notice = L.t(lang, "SIM কল শুরু করা যায়নি।",
+                        "Could not start the SIM call.")
+                }
+            }
+            is CallRoute.Sip -> {
+                if (!engine.call(route.accountId, normalised)) {
+                    notice = L.t(lang, "SIP কল শুরু করা যায়নি। অ্যাকাউন্ট অনলাইন আছে তো?",
+                        "Could not start SIP call. Is the account online?")
+                }
+            }
+        }
+    }
 
     DisposableEffect(engine) {
         engine.setListener(object : SipEngineListener {
@@ -165,11 +235,15 @@ private fun TalkDakApp(engine: LinphoneSipEngine) {
                 }
             }
         })
-        // Re-register saved accounts beside SIM on launch.
         accounts.forEach { engine.connectAccount(it) }
         onDispose { engine.setListener(null) }
     }
 
+    val baseDensity = LocalDensity.current
+    val density = remember(elder, baseDensity) {
+        Density(baseDensity.density, baseDensity.fontScale * if (elder) 1.3f else 1f)
+    }
+    CompositionLocalProvider(LocalDensity provides density) {
     Surface(Modifier.fillMaxSize(), color = Navy950) {
         when {
             callState.phase == CallPhase.INCOMING -> IncomingCallScreen(
@@ -189,28 +263,29 @@ private fun TalkDakApp(engine: LinphoneSipEngine) {
                 onDtmf = { engine.sendDtmf(it) },
                 onHangUp = { engine.hangUp() },
             )
-            else -> when (screen) {
+            else -> Column(Modifier.fillMaxSize()) {
+                if (notice.isNotBlank()) {
+                    Text(notice, color = Amber400,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                }
+                Box(Modifier.weight(1f)) {
+                when (screen) {
                 Screen.DIALPAD -> DialpadScreen(
-                    packs = packs,
-                    selected = selected,
+                    packs = packs, lang = lang, initialNumber = initialNumber ?: "",
+                    selected = selected, accounts = accounts,
                     regState = selected?.let { regStates[it.id] },
                     onAccounts = { screen = Screen.ACCOUNTS },
-                    onAddAccount = { screen = Screen.COUNTRIES },
-                    onCallLog = { logEntries = callLogStore.load(); screen = Screen.CALLLOG },
-                    onCall = { number ->
-                        selected?.let { engine.call(it.id, DialRules.normalise(number)) }
-                    },
+                    onCall = { number, route -> placeCall(number, route) },
                 )
                 Screen.COUNTRIES -> CountryScreen(packs) { pack = it; screen = Screen.PROVIDERS }
                 Screen.PROVIDERS -> ProviderScreen(
                     pack = pack,
-                    onPick = { provider = it; manualMode = false; screen = Screen.LOGIN },
-                    onManual = { provider = null; manualMode = true; screen = Screen.LOGIN },
+                    onPick = { provider = it; manualMode = false; provisioning = null; screen = Screen.LOGIN },
+                    onManual = { provider = null; manualMode = true; provisioning = null; screen = Screen.LOGIN },
                 )
                 Screen.LOGIN -> LoginScreen(
-                    provider = provider,
-                    manualMode = manualMode,
-                    regStates = regStates,
+                    provider = provider, manualMode = manualMode,
+                    provisioning = provisioning, regStates = regStates,
                     onSaveAndConnect = { config ->
                         accountStore.upsert(config)
                         accounts = accountStore.loadAccounts()
@@ -221,9 +296,7 @@ private fun TalkDakApp(engine: LinphoneSipEngine) {
                     onDone = { screen = Screen.DIALPAD },
                 )
                 Screen.ACCOUNTS -> AccountsScreen(
-                    accounts = accounts,
-                    selectedId = selected?.id,
-                    regStates = regStates,
+                    accounts = accounts, selectedId = selected?.id, regStates = regStates,
                     onSelect = {
                         selectedId = it; accountStore.setSelectedId(it)
                         screen = Screen.DIALPAD
@@ -242,10 +315,329 @@ private fun TalkDakApp(engine: LinphoneSipEngine) {
                     entries = logEntries,
                     onBack = { screen = Screen.DIALPAD },
                     onCallBack = { number ->
-                        selected?.let { engine.call(it.id, DialRules.normalise(number)) }
+                        val fallback = selected?.let { CallRoute.Sip(it.id) } ?: CallRoute.Sim1
+                        placeCall(number, RouteMemory.effective(routeMemory, number, fallback))
                     },
                 )
+                Screen.CONTACTS -> ContactsScreen(
+                    lang = lang, accounts = accounts, routeMemory = routeMemory,
+                    onBack = { screen = Screen.DIALPAD },
+                    onCall = { number, route -> placeCall(number, route) },
+                )
+                Screen.DIAGNOSTICS -> DiagnosticsScreen(
+                    lang = lang, accounts = accounts, regStates = regStates,
+                    onBack = { screen = Screen.SETTINGS },
+                    onOpenBatterySettings = {
+                        runCatching {
+                            context.startActivity(Intent(
+                                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    },
+                )
+                Screen.IMPORT -> ImportScreen(
+                    lang = lang, packs = packs, initial = provisioning,
+                    onBack = { screen = Screen.SETTINGS },
+                    onProvisioning = { prov, matched ->
+                        provisioning = prov; provider = matched
+                        manualMode = matched == null; screen = Screen.LOGIN
+                    },
+                    onBackupRestored = { data ->
+                        accountStore.saveAccounts(data.accounts)
+                        data.selectedId?.let { accountStore.setSelectedId(it) }
+                        settings.restoreRoutes(data.routeMemory)
+                        settings.language = data.language; lang = data.language
+                        settings.elderMode = data.elderMode; elder = data.elderMode
+                        accounts = accountStore.loadAccounts()
+                        selectedId = accountStore.selectedId()
+                        routeMemory = settings.routeMemory()
+                        accounts.forEach { engine.connectAccount(it) }
+                        notice = L.t(lang, "ব্যাকআপ ফিরিয়ে আনা হয়েছে।", "Backup restored.")
+                        screen = Screen.DIALPAD
+                    },
+                )
+                Screen.SETTINGS -> SettingsScreen(
+                    lang = lang, elder = elder,
+                    isDefaultDialer = SimCaller.isDefaultDialer(context),
+                    onBack = { screen = Screen.DIALPAD },
+                    onLanguage = { settings.language = it; lang = it },
+                    onElder = { settings.elderMode = it; elder = it },
+                    onDefaultDialer = {
+                        SimCaller.roleRequestIntent(context)?.let { roleLauncher.launch(it) }
+                            ?: run { notice = L.t(lang,
+                                "TalkDak ইতিমধ্যে ডিফল্ট ডায়ালার, অথবা এই ফোনে ভূমিকা পাওয়া যাচ্ছে না।",
+                                "TalkDak is already default dialer, or the role is unavailable.") }
+                    },
+                    onDiagnostics = { screen = Screen.DIAGNOSTICS },
+                    onImport = { provisioning = null; screen = Screen.IMPORT },
+                    backupData = {
+                        BackupData(accounts, selected?.id, routeMemory, lang, elder)
+                    },
+                )
+                }
+                }
+                // Bottom navigation: every tab works.
+                NavigationBar(containerColor = Navy900) {
+                    listOf(
+                        Screen.DIALPAD to L.t(lang, "ডায়াল", "Dial"),
+                        Screen.CONTACTS to L.t(lang, "যোগাযোগ", "Contacts"),
+                        Screen.CALLLOG to L.t(lang, "লগ", "Log"),
+                        Screen.ACCOUNTS to L.t(lang, "অ্যাকাউন্ট", "Accounts"),
+                        Screen.SETTINGS to L.t(lang, "সেটিংস", "Settings"),
+                    ).forEach { (target, label) ->
+                        NavigationBarItem(
+                            selected = screen == target,
+                            onClick = {
+                                if (target == Screen.CALLLOG) logEntries = callLogStore.load()
+                                screen = target
+                            },
+                            icon = { Text(when (target) {
+                                Screen.DIALPAD -> "⌨"; Screen.CONTACTS -> "👤"
+                                Screen.CALLLOG -> "🕘"; Screen.ACCOUNTS -> "📞"
+                                else -> "⚙"
+                            }) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
             }
+        }
+    }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    lang: String, elder: Boolean, isDefaultDialer: Boolean,
+    onBack: () -> Unit, onLanguage: (String) -> Unit, onElder: (Boolean) -> Unit,
+    onDefaultDialer: () -> Unit, onDiagnostics: () -> Unit, onImport: () -> Unit,
+    backupData: () -> BackupData,
+) {
+    val context = LocalContext.current
+    var backupPassword by remember { mutableStateOf("") }
+    var backupNotice by remember { mutableStateOf("") }
+    var pendingEnvelope by remember { mutableStateOf<String?>(null) }
+    val createDoc = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val envelope = pendingEnvelope
+        if (uri != null && envelope != null) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(envelope.toByteArray(Charsets.UTF_8))
+                }; true
+            }.getOrDefault(false)
+            backupNotice = if (ok) L.t(lang, "ব্যাকআপ সংরক্ষিত। পাসওয়ার্ড মনে রাখুন — ছাড়া খুলবে না।",
+                "Backup saved. Remember the password — it cannot open without it.")
+            else L.t(lang, "ব্যাকআপ সংরক্ষণ ব্যর্থ।", "Backup save failed.")
+        }
+        pendingEnvelope = null
+    }
+
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        ScreenHeader(L.t(lang, "সেটিংস", "Settings"), onBack)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item {
+                Text(L.t(lang, "ভাষা", "Language"), fontWeight = FontWeight.Bold, color = Ink50)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = lang == "bn", onClick = { onLanguage("bn") },
+                        label = { Text("বাংলা") })
+                    FilterChip(selected = lang == "en", onClick = { onLanguage("en") },
+                        label = { Text("English") })
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L.t(lang, "বড় লেখা (এল্ডার মোড)", "Elder mode (130% type)"),
+                            fontWeight = FontWeight.Bold, color = Ink50)
+                        Text(L.t(lang, "সব লেখা ৩০% বড় হবে।", "All text 30% bigger."),
+                            color = Ink400)
+                    }
+                    Switch(checked = elder, onCheckedChange = onElder)
+                }
+            }
+            item {
+                Text(L.t(lang, "ডিফল্ট ডায়ালার", "Default dialer"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                Text(if (isDefaultDialer) L.t(lang, "✓ TalkDak ডিফল্ট ডায়ালার।",
+                        "✓ TalkDak is the default dialer.")
+                    else L.t(lang, "ঐচ্ছিক। SIM1/SIM2/SIP এক জায়গায় পেতে চালু করুন।",
+                        "Optional. Enable for SIM1/SIM2/SIP in one place."), color = Ink400)
+                if (!isDefaultDialer) Button(onClick = onDefaultDialer,
+                    modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text(L.t(lang, "ডিফল্ট ডায়ালার করুন", "Make default dialer"))
+                }
+            }
+            item {
+                Button(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
+                    Text(L.t(lang, "সমস্যা নির্ণয় — কল কেন বাজল না?", "Diagnostics — why didn't it ring?"))
+                }
+            }
+            item {
+                Text(L.t(lang, "এনক্রিপ্ট করা ব্যাকআপ", "Encrypted backup"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                Text(L.t(lang,
+                    "অ্যাকাউন্ট ও পাসওয়ার্ড আপনার পাসওয়ার্ডে এনক্রিপ্ট হয়ে সংরক্ষিত হবে। আমরা কিছু রাখি না।",
+                    "Accounts and passwords are encrypted with your password. We store nothing."),
+                    color = Ink400)
+                OutlinedTextField(backupPassword, { backupPassword = it },
+                    label = { Text(L.t(lang, "ব্যাকআপ পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)",
+                        "Backup password (min 6 chars)")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        runCatching {
+                            BackupCrypto.encrypt(BackupJson.encode(backupData()), backupPassword)
+                        }.onSuccess { envelope ->
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, envelope)
+                                putExtra(Intent.EXTRA_SUBJECT, "TalkDak backup")
+                            }
+                            context.startActivity(Intent.createChooser(share, "TalkDak backup"))
+                        }.onFailure {
+                            backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন।",
+                                "Use a password of at least 6 characters.")
+                        }
+                    }, enabled = backupPassword.length >= 6, modifier = Modifier.weight(1f)) {
+                        Text(L.t(lang, "শেয়ার করুন", "Share"))
+                    }
+                    Button(onClick = {
+                        runCatching {
+                            BackupCrypto.encrypt(BackupJson.encode(backupData()), backupPassword)
+                        }.onSuccess { envelope ->
+                            pendingEnvelope = envelope
+                            createDoc.launch("talkdak-backup.txt")
+                        }.onFailure {
+                            backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন।",
+                                "Use a password of at least 6 characters.")
+                        }
+                    }, enabled = backupPassword.length >= 6, modifier = Modifier.weight(1f)) {
+                        Text(L.t(lang, "ফাইলে রাখুন", "Save file"))
+                    }
+                }
+                if (backupNotice.isNotBlank()) Text(backupNotice, color = Emerald400)
+                Button(onClick = onImport, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
+                    Text(L.t(lang, "ব্যাকআপ / সেটআপ কোড আমদানি", "Import backup / setup code"))
+                }
+            }
+            item {
+                Text(L.t(lang, "সম্পর্কে", "About"), fontWeight = FontWeight.Bold, color = Ink50)
+                Text("TalkDak টকডাক — " + L.t(lang,
+                    "সবার জন্য ফ্রি, ওপেন-সোর্স SIP ডায়ালার। কোনো বিজ্ঞাপন নেই, পেওয়াল নেই। আপনার পাসওয়ার্ড কখনো আমাদের সার্ভারে যায় না — সার্ভারই নেই।",
+                    "free, open-source SIP dialer for every provider. No ads, no paywall. Your password never reaches our server — there is no server."),
+                    color = Ink400)
+                Text(L.t(lang, "লাইসেন্স: AGPL-3.0 · SyncOps Studio-এর তৈরি।",
+                    "Licence: AGPL-3.0 · By SyncOps Studio."), color = Ink400)
+                Text(L.t(lang,
+                    "দান: TalkDak ফ্রি থাকবে সবসময়। দানের লিংক শীঘ্রই — এখনো চালু হয়নি, তাই কোনো ভুয়া বোতাম নেই।",
+                    "Donations: TalkDak stays free forever. Donation link coming — not live yet, so no fake button."),
+                    color = Ink400)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportScreen(
+    lang: String, packs: List<CountryPack>, initial: Provisioning?,
+    onBack: () -> Unit,
+    onProvisioning: (Provisioning, ProviderPreset?) -> Unit,
+    onBackupRestored: (BackupData) -> Unit,
+) {
+    val context = LocalContext.current
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var fileText by remember { mutableStateOf("") }
+    val openDoc = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            fileText = runCatching {
+                context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.readText() ?: ""
+            }.getOrDefault("")
+            if (fileText.isBlank()) error = L.t(lang, "ফাইল পড়া যায়নি।", "Could not read file.")
+        }
+    }
+
+    fun applyCode(raw: String) {
+        val prov = ProvisioningParser.parse(raw)
+        if (prov == null) {
+            error = L.t(lang, "এটি TalkDak সেটআপ কোড নয়। talkdak://add দিয়ে শুরু হতে হবে।",
+                "Not a TalkDak setup code. It must start with talkdak://add")
+            return
+        }
+        val matched = prov.providerRef?.let { ref ->
+            val id = ref.substringAfter('/')
+            packs.flatMap { it.providers }.firstOrNull { it.id == id }
+        }
+        onProvisioning(prov, matched)
+    }
+
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        ScreenHeader(L.t(lang, "আমদানি", "Import"), onBack)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (initial != null) item {
+                Text(L.t(lang, "একটি সেটআপ লিংক পাওয়া গেছে।", "A setup link was received."),
+                    color = Emerald400, fontWeight = FontWeight.Bold)
+                Button(onClick = {
+                    val matched = initial.providerRef?.let { ref ->
+                        packs.flatMap { it.providers }
+                            .firstOrNull { it.id == ref.substringAfter('/') }
+                    }
+                    onProvisioning(initial, matched)
+                }, modifier = Modifier.fillMaxWidth().height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950)) {
+                    Text(L.t(lang, "এই সেটআপ ব্যবহার করুন", "Use this setup"), fontWeight = FontWeight.Bold)
+                }
+            }
+            item {
+                Text(L.t(lang, "সেটআপ কোড বসান (QR থেকে কপি করা)", "Paste setup code (copied from QR)"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                Text(L.t(lang,
+                    "কোডে পাসওয়ার্ড থাকে না — লগইন পর্দায় নিজে দেবেন। ক্যামেরা স্ক্যান এখনো নেই; কোড বসানোই পথ।",
+                    "Codes never carry your password — you type it at login. No camera scan yet; paste is the path."),
+                    color = Ink400)
+                OutlinedTextField(code, { code = it },
+                    label = { Text("talkdak://add?…") }, modifier = Modifier.fillMaxWidth())
+                Button(onClick = { applyCode(code) }, enabled = code.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text(L.t(lang, "কোড ব্যবহার করুন", "Use code"))
+                }
+            }
+            item {
+                Text(L.t(lang, "ব্যাকআপ ফিরিয়ে আনুন", "Restore backup"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                Button(onClick = { openDoc.launch(arrayOf("text/plain", "*/*")) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
+                    Text(L.t(lang, "ব্যাকআপ ফাইল বাছুন", "Choose backup file"))
+                }
+                OutlinedTextField(fileText, { fileText = it },
+                    label = { Text(L.t(lang, "অথবা ব্যাকআপ লেখা বসান", "Or paste backup text")) },
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(password, { password = it },
+                    label = { Text(L.t(lang, "ব্যাকআপ পাসওয়ার্ড", "Backup password")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    val plain = BackupCrypto.decrypt(fileText, password)
+                    val data = plain?.let { BackupJson.decode(it) }
+                    if (data == null) error = L.t(lang,
+                        "ব্যাকআপ খোলা যায়নি। পাসওয়ার্ড বা ফাইল ভুল।",
+                        "Backup could not be opened. Wrong password or file.")
+                    else onBackupRestored(data)
+                }, enabled = fileText.isNotBlank() && password.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950)) {
+                    Text(L.t(lang, "ফিরিয়ে আনুন", "Restore"), fontWeight = FontWeight.Bold)
+                }
+            }
+            if (error.isNotBlank()) item { Text(error, color = Red500) }
         }
     }
 }
@@ -253,48 +645,71 @@ private fun TalkDakApp(engine: LinphoneSipEngine) {
 @Composable
 private fun DialpadScreen(
     packs: List<CountryPack>,
+    lang: String,
+    initialNumber: String,
     selected: SipAccountConfig?,
+    accounts: List<SipAccountConfig>,
     regState: ConnectResult?,
     onAccounts: () -> Unit,
-    onAddAccount: () -> Unit,
-    onCallLog: () -> Unit,
-    onCall: (String) -> Unit,
+    onCall: (String, CallRoute) -> Unit,
 ) {
-    var number by remember { mutableStateOf("") }
-    var route by remember { mutableStateOf("SIP") }
+    var number by remember { mutableStateOf(initialNumber) }
+    var route by remember(selected?.id) {
+        mutableStateOf<CallRoute>(selected?.let { CallRoute.Sip(it.id) } ?: CallRoute.Sim1)
+    }
     val detected = remember(number) { PresetParser.detectByNumber(number, packs) }
+    val emergency = EmergencyNumbers.isEmergency(number)
     Column(Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text("TalkDak টকডাক", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50)
         Spacer(Modifier.height(12.dp))
-        // Account identity chip: provider + number + honest state.
         AssistChip(onClick = onAccounts, label = {
             Text(
-                when {
-                    selected != null -> selected.identityLabel + when (regState?.state) {
-                        RegistrationState.ONLINE -> " · Online"
-                        RegistrationState.REGISTERING -> " · Connecting…"
-                        RegistrationState.FAILED -> " · Failed"
-                        else -> ""
-                    }
-                    detected != null -> "${detected.nameLocal} ${detected.prefixes.firstOrNull() ?: ""}"
-                    else -> stringResource(R.string.no_account_yet)
-                }
+                when (val r = route) {
+                    CallRoute.Sim1 -> "SIM1"
+                    CallRoute.Sim2 -> "SIM2"
+                    is CallRoute.Sip -> accounts.firstOrNull { it.id == r.accountId }
+                        ?.identityLabel ?: selected?.identityLabel
+                        ?: stringResource(R.string.no_account_yet)
+                } + if (route is CallRoute.Sip) when (regState?.state) {
+                    RegistrationState.ONLINE -> " · Online"
+                    RegistrationState.REGISTERING -> " · Connecting…"
+                    RegistrationState.FAILED -> " · Failed"
+                    else -> ""
+                } else ""
             )
         })
-        regState?.takeIf { it.state == RegistrationState.FAILED }?.let {
+        if (detected != null && number.isNotEmpty()) {
+            Text("${detected.nameLocal} ${detected.prefixes.firstOrNull() ?: ""}",
+                color = Ink400, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        regState?.takeIf { it.state == RegistrationState.FAILED && route is CallRoute.Sip }?.let {
             Text(it.plainMessage, color = Red500, fontSize = 14.sp,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
-        // SIM1 / SIM2 / SIP chooser: SIP account sits beside SIM.
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("SIM1", "SIM2", "SIP").forEach { r ->
-                FilterChip(selected = route == r, onClick = { route = r }, label = { Text(r) })
+            FilterChip(selected = route == CallRoute.Sim1,
+                onClick = { route = CallRoute.Sim1 }, label = { Text("SIM1") })
+            FilterChip(selected = route == CallRoute.Sim2,
+                onClick = { route = CallRoute.Sim2 }, label = { Text("SIM2") })
+            FilterChip(selected = route is CallRoute.Sip,
+                onClick = { selected?.let { route = CallRoute.Sip(it.id) } },
+                label = { Text("SIP") })
+        }
+        if (accounts.size > 1 && route is CallRoute.Sip) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                accounts.forEach { account ->
+                    FilterChip(
+                        selected = (route as? CallRoute.Sip)?.accountId == account.id,
+                        onClick = { route = CallRoute.Sip(account.id) },
+                        label = { Text(account.identityLabel) })
+                }
             }
         }
-        if (route != "SIP") {
-            Text("SIM calling needs default-dialer role (later phase). SIP is ready now. / SIM কল পরে আসবে। SIP এখনই প্রস্তুত।",
-                color = Amber400, fontSize = 13.sp, textAlign = TextAlign.Center)
+        if (emergency) {
+            Text(L.t(lang, "জরুরি নম্বর — SIM দিয়ে যাবে, কখনো SIP নয়।",
+                "Emergency number — goes via SIM, never SIP."),
+                color = Amber400, textAlign = TextAlign.Center)
         }
         Text(number.ifEmpty { stringResource(R.string.dial_hint) },
             fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Ink50,
@@ -315,8 +730,9 @@ private fun DialpadScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { number = number.dropLast(1) }) { Text("⌫", fontSize = 20.sp) }
             Button(
-                onClick = { if (DialRules.isCallable(number)) onCall(number) },
-                enabled = selected != null && route == "SIP",
+                onClick = { if (DialRules.isCallable(number) || emergency) onCall(number, route) },
+                enabled = number.isNotBlank() &&
+                    (route !is CallRoute.Sip || selected != null || emergency),
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950),
                 modifier = Modifier.height(64.dp).width(180.dp),
@@ -324,10 +740,11 @@ private fun DialpadScreen(
                 Text(stringResource(R.string.call), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onAddAccount) { Text(stringResource(R.string.add_account)) }
-            TextButton(onClick = onCallLog) { Text("Call log / কল লগ") }
+        if (selected == null && route is CallRoute.Sip) {
+            Text(L.t(lang, "SIP কলের জন্য আগে অ্যাকাউন্ট যোগ করুন (অ্যাকাউন্ট ট্যাব)। SIM কল এখনই চলবে।",
+                "Add an account first for SIP calls (Accounts tab). SIM calls work now."),
+                color = Amber400, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
@@ -384,28 +801,30 @@ private fun ProviderScreen(
 private fun LoginScreen(
     provider: ProviderPreset?,
     manualMode: Boolean,
+    provisioning: Provisioning? = null,
     regStates: Map<String, ConnectResult>,
     onSaveAndConnect: (SipAccountConfig) -> Unit,
     onDone: () -> Unit,
 ) {
     val oneTap = provider?.canOneTapLogin == true && !manualMode
-    var username by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf(provisioning?.username ?: "") }
     var password by remember { mutableStateOf("") }
     var providerName by remember {
-        mutableStateOf(provider?.let { "${it.nameLocal} ${it.nameEn}" } ?: "")
+        mutableStateOf(provisioning?.providerName ?: provider?.let { "${it.nameLocal} ${it.nameEn}" } ?: "")
     }
     var server by remember {
-        mutableStateOf(provider?.sipServer ?: provider?.candidateServer ?: "")
+        mutableStateOf(provisioning?.server ?: provider?.sipServer ?: provider?.candidateServer ?: "")
     }
     var domain by remember {
-        mutableStateOf(provider?.sipDomain ?: provider?.candidateServer ?: "")
+        mutableStateOf(provisioning?.domain ?: provider?.sipDomain ?: provider?.candidateServer ?: "")
     }
     var port by remember {
-        mutableStateOf((provider?.port ?: provider?.candidatePort)?.toString() ?: "")
+        mutableStateOf((provisioning?.port ?: provider?.port ?: provider?.candidatePort)?.toString() ?: "")
     }
     var transport by remember {
-        mutableStateOf(provider?.transport ?: provider?.candidateTransport ?: "udp")
+        mutableStateOf(provisioning?.transport ?: provider?.transport ?: provider?.candidateTransport ?: "udp")
     }
+    var rechargeUrl by remember { mutableStateOf(provisioning?.rechargeUrl ?: provider?.rechargeUrl ?: "") }
     var savedId by remember { mutableStateOf<String?>(null) }
     val result = savedId?.let { regStates[it] }
 
@@ -464,6 +883,12 @@ private fun LoginScreen(
             }
         }
 
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(rechargeUrl, { rechargeUrl = it },
+            label = { Text("Balance / recharge link (optional) / ব্যালেন্স লিংক (ঐচ্ছিক)") },
+            modifier = Modifier.fillMaxWidth())
+        Text("Link opens the provider page. TalkDak never holds money. / লিংক প্রোভাইডারের পেজ খুলবে। TalkDak টাকা রাখে না।",
+            color = Ink400, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = {
@@ -478,6 +903,8 @@ private fun LoginScreen(
                     server = (if (oneTap) provider?.sipServer else server.trim()) ?: "",
                     port = if (oneTap) provider?.port else port.toIntOrNull(),
                     transport = if (oneTap) provider?.transport ?: "tls" else transport,
+                    rechargeUrl = rechargeUrl.trim().takeIf {
+                        it.startsWith("https://") || it.startsWith("http://") },
                 )
                 savedId = config.id
                 onSaveAndConnect(config)
@@ -526,6 +953,10 @@ private fun AccountsScreen(
         }
         Text("Beside SIM1 / SIM2. Tap to make active. / SIM1/SIM2-এর পাশে। সক্রিয় করতে ট্যাপ করুন।",
             color = Ink400, fontSize = 14.sp)
+        if (accounts.isEmpty()) {
+            Text("No SIP account yet. Add one — number + password only for verified providers. / এখনো SIP অ্যাকাউন্ট নেই। যোগ করুন।",
+                color = Amber400, modifier = Modifier.padding(vertical = 16.dp))
+        }
         LazyColumn {
             items(accounts) { account ->
                 val state = regStates[account.id]
@@ -556,6 +987,13 @@ private fun AccountsScreen(
                         }
                     }
                     Row {
+                        account.rechargeUrl?.let { url ->
+                            val ctx = LocalContext.current
+                            TextButton(onClick = {
+                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(url))) }
+                            }) { Text("Balance / ব্যালেন্স") }
+                        }
                         TextButton(onClick = { onReconnect(account) }) {
                             Text("Reconnect / আবার সংযোগ")
                         }

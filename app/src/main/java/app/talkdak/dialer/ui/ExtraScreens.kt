@@ -1,0 +1,281 @@
+package app.talkdak.dialer.ui
+
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.PowerManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import app.talkdak.dialer.contacts.ContactEntry
+import app.talkdak.dialer.contacts.ContactsRepository
+import app.talkdak.dialer.core.*
+import app.talkdak.dialer.settings.L
+
+@Composable
+fun ScreenHeader(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onBack) { Text("←") }
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50)
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+/** Contacts: optional permission, search, tap = route chooser with identity. */
+@Composable
+fun ContactsScreen(
+    lang: String,
+    accounts: List<SipAccountConfig>,
+    routeMemory: Map<String, String>,
+    onBack: () -> Unit,
+    onCall: (String, CallRoute) -> Unit,
+) {
+    val context = LocalContext.current
+    var granted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(
+            context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+    }
+    var contacts by remember { mutableStateOf<List<ContactEntry>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
+    var chooserFor by remember { mutableStateOf<ContactEntry?>(null) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        if (ok) contacts = ContactsRepository.load(context)
+    }
+    LaunchedEffect(granted) { if (granted) contacts = ContactsRepository.load(context) }
+
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        ScreenHeader(L.t(lang, "যোগাযোগ", "Contacts"), onBack)
+        if (!granted) {
+            Text(L.t(lang,
+                "যোগাযোগ দেখতে অনুমতি লাগবে। অনুমতি ছাড়াও ডায়ালার পুরোপুরি কাজ করে।",
+                "Contacts need permission. The dialer works fully without it."),
+                color = Ink400)
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = { launcher.launch(Manifest.permission.READ_CONTACTS) },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = Navy950)) {
+                Text(L.t(lang, "যোগাযোগের অনুমতি দিন", "Allow contacts"), fontWeight = FontWeight.Bold)
+            }
+        } else {
+            OutlinedTextField(query, { query = it },
+                label = { Text(L.t(lang, "খুঁজুন (নাম বা নম্বর)", "Search name or number")) },
+                modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            val shown = ContactsRepository.search(contacts, query)
+            if (shown.isEmpty()) {
+                Text(L.t(lang, "কোনো যোগাযোগ পাওয়া যায়নি।", "No contacts found."), color = Ink400)
+            }
+            LazyColumn {
+                items(shown) { contact ->
+                    val remembered = RouteMemory.recall(routeMemory, contact.number)
+                    Button(onClick = { chooserFor = contact },
+                        colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(contact.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(contact.number + when (remembered) {
+                                CallRoute.Sim1 -> " · SIM1"
+                                CallRoute.Sim2 -> " · SIM2"
+                                is CallRoute.Sip -> " · " + (accounts
+                                    .firstOrNull { it.id == remembered.accountId }
+                                    ?.identityLabel ?: "SIP")
+                                null -> ""
+                            }, color = Ink400, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    chooserFor?.let { contact ->
+        AlertDialog(
+            onDismissRequest = { chooserFor = null },
+            title = { Text("${contact.name}\n${contact.number}") },
+            text = {
+                Column {
+                    if (EmergencyNumbers.isEmergency(contact.number)) {
+                        Text(L.t(lang, "জরুরি নম্বর — সবসময় SIM দিয়ে যাবে।",
+                            "Emergency number — always goes via SIM."), color = Amber400)
+                    }
+                    RouteButtons(lang, accounts) { route ->
+                        chooserFor = null; onCall(contact.number, route)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { chooserFor = null }) {
+                    Text(L.t(lang, "বাতিল", "Cancel"))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun RouteButtons(lang: String, accounts: List<SipAccountConfig>, onPick: (CallRoute) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { onPick(CallRoute.Sim1) }, modifier = Modifier.fillMaxWidth()) {
+            Text("SIM1")
+        }
+        Button(onClick = { onPick(CallRoute.Sim2) }, modifier = Modifier.fillMaxWidth()) {
+            Text("SIM2")
+        }
+        accounts.forEach { account ->
+            Button(onClick = { onPick(CallRoute.Sip(account.id)) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Emerald600, contentColor = Ink50)) {
+                Text("SIP · ${account.identityLabel}")
+            }
+        }
+        if (accounts.isEmpty()) {
+            Text(L.t(lang, "কোনো SIP অ্যাকাউন্ট নেই।", "No SIP account yet."), color = Ink400)
+        }
+    }
+}
+
+/** Diagnostics: why didn't it ring — registration, network, battery, BT. */
+@Composable
+fun DiagnosticsScreen(
+    lang: String,
+    accounts: List<SipAccountConfig>,
+    regStates: Map<String, ConnectResult>,
+    onBack: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    var refresh by remember { mutableStateOf(0) }
+    val network = remember(refresh) { networkLabel(context) }
+    val batteryOk = remember(refresh) {
+        context.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
+    val btDevices = remember(refresh) { bluetoothNames(context) }
+    val oem = Build.MANUFACTURER.lowercase()
+
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        ScreenHeader(L.t(lang, "সমস্যা নির্ণয়", "Diagnostics"), onBack)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                DiagCard(L.t(lang, "অ্যাকাউন্ট অবস্থা", "Account state")) {
+                    if (accounts.isEmpty()) Text(
+                        L.t(lang, "কোনো SIP অ্যাকাউন্ট নেই।", "No SIP account yet."), color = Ink400)
+                    accounts.forEach { account ->
+                        val state = regStates[account.id]
+                        Text(account.identityLabel, fontWeight = FontWeight.Bold, color = Ink50)
+                        Text(state?.plainMessage ?: L.t(lang, "অবস্থা অজানা", "State unknown"),
+                            color = when (state?.state) {
+                                RegistrationState.ONLINE -> Emerald400
+                                RegistrationState.FAILED -> Red500
+                                else -> Amber400
+                            })
+                    }
+                }
+            }
+            item {
+                DiagCard(L.t(lang, "নেটওয়ার্ক", "Network")) {
+                    Text(network, color = Ink50)
+                }
+            }
+            item {
+                DiagCard(L.t(lang, "ব্যাটারি — কল না বাজার প্রধান কারণ", "Battery — top reason calls don't ring")) {
+                    Text(if (batteryOk)
+                        L.t(lang, "✓ TalkDak ব্যাটারি সীমা থেকে মুক্ত। ইনকামিং কল বাজা উচিত।",
+                            "✓ TalkDak is exempt from battery limits. Incoming should ring.")
+                    else L.t(lang,
+                        "⚠ ব্যাটারি অপ্টিমাইজেশন চালু — স্ক্রিন বন্ধ থাকলে কল নাও বাজতে পারে।",
+                        "⚠ Battery optimisation is on — calls may not ring with screen off."),
+                        color = if (batteryOk) Emerald400 else Amber400)
+                    Text(oemGuidance(lang, oem), color = Ink400)
+                    if (!batteryOk) {
+                        Button(onClick = onOpenBatterySettings,
+                            modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                            Text(L.t(lang, "ব্যাটারি সেটিংস খুলুন", "Open battery settings"))
+                        }
+                    }
+                }
+            }
+            item {
+                DiagCard("Bluetooth") {
+                    if (btDevices.isEmpty()) Text(L.t(lang,
+                        "কোনো ব্লুটুথ ডিভাইস দেখা যাচ্ছে না। হেডসেট জোড়া (pair) করা আছে তো?",
+                        "No Bluetooth devices seen. Is the headset paired?"), color = Amber400)
+                    btDevices.forEach { Text("🎧 $it", color = Ink50) }
+                }
+            }
+            item {
+                Button(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text(L.t(lang, "আবার পরীক্ষা করুন", "Check again"))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink50)
+        content()
+    }
+}
+
+private fun networkLabel(context: Context): String {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+        ?: return "Unknown / অজানা"
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        ?: return "No internet / ইন্টারনেট নেই"
+    return when {
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data / মোবাইল ডেটা"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+        else -> "Connected / সংযুক্ত"
+    }
+}
+
+private fun bluetoothNames(context: Context): List<String> = runCatching {
+    if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(
+            context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) return emptyList()
+    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        ?: return emptyList()
+    adapter.bondedDevices?.mapNotNull { it.name }?.sorted() ?: emptyList()
+}.getOrDefault(emptyList())
+
+private fun oemGuidance(lang: String, oem: String): String = when {
+    "xiaomi" in oem || "redmi" in oem || "poco" in oem -> L.t(lang,
+        "Xiaomi: Settings → Apps → TalkDak → Battery saver → No restrictions; Autostart চালু করুন।",
+        "Xiaomi: Settings → Apps → TalkDak → Battery saver → No restrictions; enable Autostart.")
+    "samsung" in oem -> L.t(lang,
+        "Samsung: Settings → Apps → TalkDak → Battery → Unrestricted; Sleeping apps থেকে সরান।",
+        "Samsung: Settings → Apps → TalkDak → Battery → Unrestricted; remove from Sleeping apps.")
+    "oppo" in oem || "realme" in oem || "oneplus" in oem || "vivo" in oem -> L.t(lang,
+        "Oppo/Realme/Vivo/OnePlus: Settings → Battery → TalkDak → Allow background activity; Auto-start চালু করুন।",
+        "Oppo/Realme/Vivo/OnePlus: Settings → Battery → TalkDak → Allow background activity; enable Auto-start.")
+    "huawei" in oem || "honor" in oem -> L.t(lang,
+        "Huawei/Honor: Settings → Apps → TalkDak → Battery → Manage manually → সব চালু করুন।",
+        "Huawei/Honor: Settings → Apps → TalkDak → Battery → Manage manually → enable all.")
+    else -> L.t(lang,
+        "Settings → Apps → TalkDak → Battery → Unrestricted বাছুন, যাতে স্ক্রিন বন্ধ থাকলেও কল বাজে।",
+        "Settings → Apps → TalkDak → Battery → Unrestricted, so calls ring with screen off.")
+}

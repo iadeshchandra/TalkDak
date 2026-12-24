@@ -68,6 +68,7 @@ object AccountJson {
                 put("password_enc", encryptedPassword)
                 put("domain", c.domain); put("server", c.server)
                 put("port", c.port ?: JSONObject.NULL); put("transport", c.transport)
+                put("recharge_url", c.rechargeUrl ?: JSONObject.NULL)
             })
         }
         return arr.toString()
@@ -90,6 +91,8 @@ object AccountJson {
                 server = o.optString("server"),
                 port = if (o.isNull("port")) null else o.optInt("port").takeIf { it > 0 },
                 transport = o.optString("transport", "udp"),
+                rechargeUrl = if (o.isNull("recharge_url")) null
+                    else o.optString("recharge_url").takeIf { it.isNotBlank() },
             )
         }.filter { it.id.isNotBlank() && it.username.isNotBlank() }
     }

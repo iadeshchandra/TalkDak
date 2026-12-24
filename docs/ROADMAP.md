@@ -13,7 +13,10 @@
 
 ## Phase 1 — MVP dialer (the Bluetooth release) — STARTED 2026-12-24
 
-Scaffold + Phase 1 finish batch code-complete locally 2026-12-24:
+Scaffold + Phase 1 finish + finish-the-app batches code-complete locally
+2026-12-24 (contacts/route memory, default-dialer request + SIM chooser,
+emergency-to-SIM law, deep-link/paste provisioning, encrypted backup,
+elder mode, diagnostics, settings BN/EN, balance link-out):
 registration listener with plain-language states, manual/custom account
 path (candidate prefilled+editable), multi-account Keystore storage,
 in-call screen with Bluetooth-by-name picker + auto-route, incoming
@@ -28,6 +31,7 @@ P0 in order:
 4. Bangla-first onboarding: country → provider → number + password → done
    (full preset system: docs/PRESET-SYSTEM.md); QR provisioning, prefix
    auto-detect, connect test in plain language, accounts beside SIM1/SIM2
+   (QR camera scan not built — paste-code/deep-link provisioning shipped)
 5. Contacts + call log; optional default-dialer role with SIM1/SIM2/SIP chooser
 6. Incoming that rings: background registration, per-OEM battery guidance,
    "why didn't it ring" diagnostics
