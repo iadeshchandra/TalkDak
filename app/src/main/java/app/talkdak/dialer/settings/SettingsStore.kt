@@ -4,6 +4,7 @@ import android.content.Context
 import app.talkdak.dialer.core.CallRoute
 import app.talkdak.dialer.core.RouteMemory
 import app.talkdak.dialer.core.Favourite
+import app.talkdak.dialer.core.QualityMode
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,6 +42,10 @@ class SettingsStore(context: Context) {
     var callWaiting: Boolean
         get() = prefs.getBoolean("call_waiting", true)
         set(v) { prefs.edit().putBoolean("call_waiting", v).apply() }
+
+    var qualityMode: QualityMode
+        get() = QualityMode.fromStorage(prefs.getString("quality_mode", "AUTO"))
+        set(v) { prefs.edit().putString("quality_mode", v.name).apply() }
 
     var voicemailNumber: String
         get() = prefs.getString("voicemail_number", "") ?: ""

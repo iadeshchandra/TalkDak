@@ -7,6 +7,7 @@ import org.linphone.core.Account
 import org.linphone.core.AccountListenerStub
 import org.linphone.core.AudioDevice
 import org.linphone.core.Call
+import org.linphone.core.CallStats
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.Factory
@@ -38,6 +39,8 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     private var currentCallState = CallUiState()
     private var userPickedRoute = false
     private var callWaiting = true
+    private var qualityMode = QualityMode.AUTO
+    private var networkKind = NetworkKind.UNKNOWN
 
     override fun setListener(listener: SipEngineListener?) { this.listener = listener }
 
@@ -55,6 +58,22 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
             handleCallState(call, state, message)
         }
 
+        override fun onCallStatsUpdated(core: Core, call: Call, callStats: CallStats) {
+            val loss = maxOf(
+                runCatching { callStats.localLossRate }.getOrDefault(-1f),
+                runCatching { callStats.receiverLossRate }.getOrDefault(-1f))
+            val jitter = maxOf(
+                runCatching { callStats.jitterBufferSizeMs }.getOrDefault(-1f),
+                runCatching { callStats.receiverInterarrivalJitter }.getOrDefault(-1f))
+            val codec = runCatching {
+                call.currentParams?.usedAudioPayloadType?.mimeType ?: ""
+            }.getOrDefault("")
+            currentCallState = currentCallState.copy(quality = CallQualityStats(
+                rating = Quality.rate(loss, jitter),
+                lossPercent = loss, jitterMs = jitter, codec = codec))
+            emitCall()
+        }
+
         override fun onCallEncryptionChanged(
             core: Core, call: Call, mediaEncryptionEnabled: Boolean,
             authenticationToken: String?,
@@ -70,18 +89,52 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         factory.setDebugMode(false, "TalkDak")
         core = factory.createCore(null, null, context.applicationContext).also {
             it.addListener(coreListener)
-            // Codec preference: Opus first (quality + low bandwidth), then
-            // G.722 if the SDK ships it, then G.711. Others keep SDK order.
-            runCatching {
-                val order = listOf("opus", "g722", "pcmu", "pcma")
-                val types = it.audioPayloadTypes.toList()
-                val sorted = types.sortedBy { pt ->
-                    val idx = order.indexOf(pt.mimeType.lowercase())
-                    if (idx < 0) order.size else idx
-                }
-                it.audioPayloadTypes = sorted.toTypedArray()
-            }
+            applyQuality(it)
             it.start()
+        }
+    }
+
+    override fun setQualityMode(mode: QualityMode, net: NetworkKind) {
+        qualityMode = mode; networkKind = net
+        core?.let { applyQuality(it) }
+    }
+
+    /** Slow-network quality: adaptive rate (advanced), Opus FEC+DTX+cap,
+     *  adaptive jitter buffer, EC/NS on, AGC on (SDK marks experimental),
+     *  flexible FEC on. G.729 enabled only if SDK actually ships codec —
+     *  Maven AAR lists payload but may lack codec; enable is harmless and
+     *  negotiation falls back. Provider support decides final codec. */
+    private fun applyQuality(c: Core) {
+        val profile = Quality.profile(qualityMode, networkKind)
+        runCatching {
+            c.setAdaptiveRateControlEnabled(true)
+            c.setAdaptiveRateAlgorithm("advanced")
+            c.setAudioAdaptiveJittcompEnabled(true)
+            c.setAudioJittcomp(profile.jitterMs)
+            c.setEchoCancellationEnabled(true)
+            c.setNoiseSuppressionEnabled(true)
+            c.setAgcEnabled(true)
+            c.setFecEnabled(true)
+            c.setUploadBandwidth(profile.bandwidthCapKbps)
+            c.setDownloadBandwidth(profile.bandwidthCapKbps)
+            val types = c.audioPayloadTypes.toList()
+            types.forEach { pt ->
+                when (pt.mimeType.lowercase()) {
+                    "opus" -> {
+                        pt.enable(true)
+                        pt.setNormalBitrate(profile.opusCapKbps)
+                        val fmtp = Quality.opusFmtp(profile.opusCapKbps)
+                        pt.setRecvFmtp(fmtp); pt.setSendFmtp(fmtp)
+                    }
+                    "g722", "g729", "pcmu", "pcma", "telephone-event" ->
+                        pt.enable(true)
+                }
+            }
+            val sorted = types.sortedBy { pt ->
+                val idx = profile.codecOrder.indexOf(pt.mimeType.lowercase())
+                if (idx < 0) profile.codecOrder.size else idx
+            }
+            c.audioPayloadTypes = sorted.toTypedArray()
         }
     }
 
@@ -167,6 +220,7 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         val config = configs[accountId] ?: return false
         val account = accounts[accountId] ?: return false
         c.defaultAccount = account
+        networkKind = NetworkQuality.detect(context); applyQuality(c)
         userPickedRoute = false
         val address = Factory.instance()
             .createAddress("sip:$number@${config.domain}") ?: return false

@@ -48,6 +48,7 @@ data class CallUiState(
     val plainMessage: String = "",
     val startedAtMs: Long = 0L,
     val durationSec: Int = 0,
+    val quality: CallQualityStats = CallQualityStats(),
 ) {
     val isActive: Boolean get() = phase != CallPhase.NONE &&
         phase != CallPhase.ENDED && phase != CallPhase.FAILED
@@ -81,6 +82,8 @@ interface SipEngine {
     fun conferenceAll(): Boolean
     /** Off = second incoming gets busy instead of waiting. */
     fun setCallWaiting(enabled: Boolean)
+    /** Apply quality mode for current network (next calls + live caps). */
+    fun setQualityMode(mode: QualityMode, net: NetworkKind)
     /** Earpiece/speaker/wired/each Bluetooth headset BY NAME (P0). */
     fun audioRoutes(): List<AudioRoute>
     fun setAudioRoute(routeId: String): Boolean

@@ -80,6 +80,20 @@ fun InCallScreen(
         StatusPill(
             PlainMessages.encryptionLabel(state.encrypted, cleartextTransport),
             if (state.encrypted == true) Emerald400 else Amber400)
+        Spacer(Modifier.height(8.dp))
+        StatusPill(
+            Quality.ratingLabel(state.quality.rating) +
+                (if (state.quality.codec.isNotBlank())
+                    " · " + state.quality.codec.uppercase() else "") +
+                (if (state.quality.lossPercent >= 0)
+                    " · loss %.0f%%".format(state.quality.lossPercent) else "") +
+                (if (state.quality.jitterMs >= 0)
+                    " · jitter %.0fms".format(state.quality.jitterMs) else ""),
+            when (state.quality.rating) {
+                Quality.Rating.EXCELLENT, Quality.Rating.GOOD -> Emerald400
+                Quality.Rating.WEAK -> Amber400
+                Quality.Rating.UNKNOWN -> Ink400
+            })
         Spacer(Modifier.height(22.dp))
 
         val currentRoute = routes.firstOrNull { it.isCurrent }

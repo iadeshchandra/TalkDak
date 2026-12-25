@@ -184,6 +184,8 @@ private fun TalkDakApp(
     var blocked by remember { mutableStateOf(settings.blockedNumbers()) }
     var dnd by remember { mutableStateOf(settings.dnd) }
     var callWaiting by remember { mutableStateOf(settings.callWaiting) }
+    var qualityMode by remember { mutableStateOf(settings.qualityMode) }
+    var networkKind by remember { mutableStateOf(NetworkQuality.detect(context)) }
     var voicemailCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var lastLoggedKey by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
@@ -221,6 +223,15 @@ private fun TalkDakApp(
                 }
             }
             is CallRoute.Sip -> {
+                networkKind = NetworkQuality.detect(context)
+                engine.setQualityMode(qualityMode, networkKind)
+                if (Quality.isSlow(networkKind) &&
+                    qualityMode != QualityMode.DATA_SAVER &&
+                    qualityMode != QualityMode.AUTO) {
+                    notice = L.t(lang,
+                        "নেটওয়ার্ক ধীর (${Quality.networkLabel(networkKind)}) — সেটিংসে Data-saver মোড ভালো হবে। কল চলছে…",
+                        "Slow network (${Quality.networkLabel(networkKind)}) — Data-saver mode in Settings will help. Calling…")
+                }
                 if (!engine.call(route.accountId, normalised)) {
                     notice = L.t(lang, "SIP কল শুরু করা যায়নি। অ্যাকাউন্ট অনলাইন আছে তো?",
                         "Could not start SIP call. Is the account online?")
@@ -289,6 +300,7 @@ private fun TalkDakApp(
             }
         })
         engine.setCallWaiting(settings.callWaiting)
+        engine.setQualityMode(settings.qualityMode, NetworkQuality.detect(context))
         accounts.forEach { engine.connectAccount(it) }
         onDispose { engine.setListener(null) }
     }
@@ -343,6 +355,8 @@ private fun TalkDakApp(
                     voicemailNumber = settings.voicemailNumber,
                     voicemailCount = selected?.let { voicemailCounts[it.id] } ?: 0,
                     speedDial = settings.speedDial(),
+                    networkHint = Quality.networkLabel(networkKind) +
+                        if (Quality.isSlow(networkKind)) " — slow, Data-saver helps" else "",
                     onAccounts = { screen = Screen.ACCOUNTS },
                     onCall = { number, route -> placeCall(number, route) },
                 )
@@ -460,6 +474,12 @@ private fun TalkDakApp(
                     voicemailNumber = settings.voicemailNumber,
                     onVoicemailNumber = { settings.voicemailNumber = it },
                     ringtoneLabel = settings.ringtoneLabel,
+                    qualityMode = qualityMode,
+                    onQualityMode = { mode ->
+                        settings.qualityMode = mode; qualityMode = mode
+                        networkKind = NetworkQuality.detect(context)
+                        engine.setQualityMode(mode, networkKind)
+                    },
                     onRingtone = { uri, label ->
                         settings.ringtoneUri = uri; settings.ringtoneLabel = label
                     },
@@ -514,6 +534,8 @@ private fun SettingsScreen(
     blocked: List<String> = emptyList(), onBlocked: (List<String>) -> Unit = {},
     voicemailNumber: String = "", onVoicemailNumber: (String) -> Unit = {},
     ringtoneLabel: String = "", onRingtone: (String, String) -> Unit = { _, _ -> },
+    qualityMode: QualityMode = QualityMode.AUTO,
+    onQualityMode: (QualityMode) -> Unit = {},
 ) {
     var blockInput by remember { mutableStateOf("") }
     var vmInput by remember { mutableStateOf(voicemailNumber) }
@@ -608,6 +630,21 @@ private fun SettingsScreen(
                 }
             }
             item {
+                SectionHeader(L.t(lang, "কলের মান", "Call quality"))
+                Text(L.t(lang,
+                    "Auto নেটওয়ার্ক বুঝে মান ঠিক করে। ধীর নেটে Data-saver সবচেয়ে পরিষ্কার।",
+                    "Auto adapts to your network. On slow networks Data-saver is clearest."),
+                    color = Ink400)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(QualityMode.AUTO to "Auto", QualityMode.BEST to "Best",
+                        QualityMode.BALANCED to "Balanced",
+                        QualityMode.DATA_SAVER to "Data-saver").forEach { (mode, label) ->
+                        FilterChip(selected = qualityMode == mode,
+                            onClick = { onQualityMode(mode) },
+                            label = { Text(label) })
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
                 SectionHeader(L.t(lang, "কল নিয়ন্ত্রণ", "Call controls"))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -927,6 +964,7 @@ private fun DialpadScreen(
     voicemailNumber: String = "",
     voicemailCount: Int = 0,
     speedDial: Map<String, String> = emptyMap(),
+    networkHint: String = "",
     onAccounts: () -> Unit,
     onCall: (String, CallRoute) -> Unit,
 ) {
@@ -946,6 +984,9 @@ private fun DialpadScreen(
             TDMark(40.dp)
             Spacer(Modifier.width(10.dp))
             Text("TalkDak টকডাক", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50)
+        }
+        if (networkHint.isNotBlank()) {
+            Text(networkHint, color = Amber400, fontSize = 13.sp)
         }
         Spacer(Modifier.height(14.dp))
         // Account identity card: who will place this call, live state honest.
