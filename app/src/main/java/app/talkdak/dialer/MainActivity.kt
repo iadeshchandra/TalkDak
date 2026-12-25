@@ -1060,6 +1060,7 @@ private fun DialpadScreen(
             else -> selected?.let { CallRoute.Sip(it.id) } ?: CallRoute.Sim1
         })
     }
+    val haptics = LocalHapticFeedback.current
     val detected = remember(number) { PresetParser.detectByNumber(number, packs) }
     val emergency = EmergencyNumbers.isEmergency(number)
     // Responsive dialpad (owner defect: *,0,# + Call clipped on Pixel 7).
@@ -1184,7 +1185,6 @@ private fun DialpadScreen(
             textAlign = TextAlign.Center, maxLines = 1,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (compact) 6.dp else 14.dp)
                 .semantics { contentDescription = "Number to call: $number" })
-        val haptics = LocalHapticFeedback.current
         val keys = listOf(
             "1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL",
             "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ",
