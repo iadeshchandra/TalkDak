@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,9 +32,12 @@ import app.talkdak.dialer.settings.L
 
 @Composable
 fun ScreenHeader(title: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onBack) { Text("←") }
-        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50)
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()) {
+        TextButton(onClick = onBack) { Text("← Back") }
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
     }
     Spacer(Modifier.height(12.dp))
 }
@@ -206,6 +210,14 @@ fun DiagnosticsScreen(
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
     }
     val btDevices = remember(refresh) { bluetoothNames(context) }
+    var btGranted by remember(refresh) { mutableStateOf(
+        Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(
+            context, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED) }
+    val btLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) { ok ->
+        btGranted = ok; if (ok) refresh++
+    }
     val oem = Build.MANUFACTURER.lowercase()
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
@@ -252,7 +264,17 @@ fun DiagnosticsScreen(
             }
             item {
                 DiagCard("Bluetooth") {
-                    if (btDevices.isEmpty()) Text(L.t(lang,
+                    if (!btGranted) {
+                        Text(L.t(lang,
+                            "হেডসেটের নাম দেখতে ব্লুটুথ অনুমতি লাগবে।",
+                            "Bluetooth permission is needed to show headset names."),
+                            color = Amber400)
+                        Button(onClick = {
+                            btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                            Text(L.t(lang, "ব্লুটুথ অনুমতি দিন", "Allow Bluetooth"))
+                        }
+                    } else if (btDevices.isEmpty()) Text(L.t(lang,
                         "কোনো ব্লুটুথ ডিভাইস দেখা যাচ্ছে না। হেডসেট জোড়া (pair) করা আছে তো?",
                         "No Bluetooth devices seen. Is the headset paired?"), color = Amber400)
                     btDevices.forEach { Text("🎧 $it", color = Ink50) }
