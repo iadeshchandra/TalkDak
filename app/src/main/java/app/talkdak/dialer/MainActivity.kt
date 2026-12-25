@@ -913,8 +913,7 @@ private fun WelcomeScreen(lang: String, onLanguage: (String) -> Unit,
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DialpadScreen(
     packs: List<CountryPack>,
