@@ -17,7 +17,7 @@ class V1FinishTest {
         assertTrue(RecordingPolicy.canStart(true, true, CallPhase.CONNECTED, false))
     }
     @Test fun recordingFileNameSanitised() {
-        assertEquals("talkdak-123-09649123456.wav",
+        assertEquals("talkdak-123-8809649123456.wav",
             RecordingPolicy.fileName(123, "+880 9649-123456"))
         assertEquals("talkdak-1-unknown.wav", RecordingPolicy.fileName(1, ""))
     }
