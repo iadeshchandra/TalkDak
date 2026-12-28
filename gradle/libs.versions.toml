@@ -8,6 +8,8 @@ linphone = "5.5.46"
 junit = "4.13.2"
 json = "20240303"
 androidx-media = "1.7.0"
+camerax = "1.4.1"
+zxing = "3.5.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
@@ -17,6 +19,11 @@ androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-media = { group = "androidx.media", name = "media", version.ref = "androidx-media" }
+androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 # No-video flavour: smaller AAR, TalkDak is voice-first (docs/PHASE1-BUILD.md)
 linphone = { group = "org.linphone.no-video", name = "linphone-sdk-android", version.ref = "linphone" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

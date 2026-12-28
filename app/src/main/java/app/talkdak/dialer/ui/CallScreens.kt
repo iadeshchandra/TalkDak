@@ -53,12 +53,16 @@ fun InCallScreen(
     onHangUp: () -> Unit,
     onTransfer: (String) -> Boolean = { false },
     onConference: () -> Boolean = { false },
+    recordingEnabled: Boolean = false,
+    onStartRecording: () -> Boolean = { false },
+    onStopRecording: () -> Unit = {},
 ) {
     var showKeypad by remember { mutableStateOf(false) }
     var showRoutes by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var transferNumber by remember { mutableStateOf("") }
     var actionNotice by remember { mutableStateOf("") }
+    var showRecordConsent by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(state.phase) { onRefreshRoutes() }
 
@@ -119,6 +123,13 @@ fun InCallScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(selected = false, onClick = { showTransfer = true },
                 label = { Text("Transfer / পাঠান") }, modifier = Modifier.height(52.dp))
+            if (recordingEnabled) FilterChip(selected = state.recording,
+                onClick = {
+                    if (state.recording) onStopRecording()
+                    else showRecordConsent = true
+                },
+                label = { Text(if (state.recording) "● REC — stop" else "Record / রেকর্ড") },
+                modifier = Modifier.height(52.dp))
             FilterChip(selected = false, onClick = {
                     actionNotice = if (onConference()) "Conference started / কনফারেন্স শুরু"
                         else "Conference needs 2 calls / কনফারেন্সে ২টি কল লাগবে"
@@ -157,6 +168,26 @@ fun InCallScreen(
         }
     }
 
+    if (showRecordConsent) {
+        AlertDialog(
+            onDismissRequest = { showRecordConsent = false },
+            title = { Text("Record this call? / কল রেকর্ড করবেন?") },
+            text = { Text(RecordingPolicy.NOTICE_EN + "\n\n" + RecordingPolicy.NOTICE_BN,
+                color = Ink400) },
+            confirmButton = {
+                Button(onClick = {
+                    showRecordConsent = false
+                    actionNotice = if (onStartRecording())
+                        "● Recording — both sides agreed / রেকর্ড হচ্ছে"
+                        else "Recording could not start / রেকর্ড শুরু হয়নি"
+                }) { Text("Both agreed — start / দুজনেই রাজি") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRecordConsent = false }) {
+                    Text("Cancel / বাতিল") }
+            },
+        )
+    }
     if (showTransfer) {
         AlertDialog(
             onDismissRequest = { showTransfer = false },

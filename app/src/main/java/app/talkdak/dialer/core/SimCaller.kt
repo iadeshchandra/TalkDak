@@ -13,8 +13,8 @@ import androidx.core.content.ContextCompat
 
 /** SIM calling + default-dialer role. Honest scope: TalkDak requests the
  *  DIALER role and places SIM calls via TelecomManager with the chosen
- *  SIM's PhoneAccountHandle. Full InCallService UI for SIM calls is the
- *  system dialer's until device proof — named in docs, not faked.
+ *  SIM's PhoneAccountHandle. Full InCallService UI lives in telecom/
+ *  (TalkDakInCallService + SimCallActivity); device proof still owed.
  *  Emergency numbers always use ACTION_DIAL to the system dialer. */
 object SimCaller {
 

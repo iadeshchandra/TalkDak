@@ -14,9 +14,10 @@ locking you into one provider's app.
 TalkDak একটি ফ্রি, ওপেন-সোর্স SIP ডায়ালার — ইংরেজি আগে, বাংলা দ্বিতীয়,
 সব প্রোভাইডারের সঙ্গে কাজ করে, কোনো এক প্রোভাইডারে আটকে রাখে না।
 
-> **Status: Phase 1 — Android MVP building.** Debug APKs in Actions artifacts; no store release yet. This repository is public
-> from day one because the promise is public from day one: free forever.
-> অবস্থা: Phase 1 — অ্যান্ড্রয়েড MVP তৈরি হচ্ছে। এখনো স্টোর রিলিজ নেই।
+> **Status: v1.0.0 code-complete (2026-12-28), pending owner device proof**
+> (real provider call, Bluetooth switch, screen-off ring) before store
+> release. APKs in Actions artifacts; see docs/TESTING.md.
+> অবস্থা: v1.0.0 কোড সম্পূর্ণ, ফোনে প্রমাণের পর স্টোর রিলিজ।
 
 ## The promise
 
@@ -26,8 +27,9 @@ TalkDak একটি ফ্রি, ওপেন-সোর্স SIP ডায়
   licence, and never touches your balance. Your provider is your provider.
 - **Your credentials stay on your phone.** We never run a server that holds
   your SIP password. Ever.
-- **Secure by default.** TLS signalling and SRTP voice encryption are
-  mandatory, with no silent fallback to cleartext.
+- **Secure and honest.** TLS + SRTP wherever your provider supports it;
+  if a provider only offers cleartext UDP, TalkDak warns in amber before
+  you connect — never silent cleartext.
 - **Bluetooth done right.** In-call route picker — earpiece, speaker, wired,
   and each Bluetooth headset by name — is a headline feature, not an afterthought.
 - **English first, Bangla second.** Full Bangla UI one tap away,
@@ -79,4 +81,4 @@ TalkDak is a flagship open-source product by
 [TypeMova](https://github.com/iadeshchandra/TypeMova), the free open-source
 keyboard. Same law for both: free forever, open forever.
 
-Easy testing: see docs/TESTING.md
+Easy testing: see docs/TESTING.md · Privacy: [docs/PRIVACY.md](docs/PRIVACY.md) · Changes: [CHANGELOG.md](CHANGELOG.md)

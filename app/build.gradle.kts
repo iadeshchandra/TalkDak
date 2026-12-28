@@ -12,8 +12,8 @@ android {
         applicationId = "app.talkdak.dialer"
         minSdk = 28 // Linphone AAR needs Android 9+ (msAAudio)
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 10000
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Voice only: keep APK floor-proof on 2GB phones
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
@@ -99,6 +99,11 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.media) // Linphone audio-focus handling
     implementation(libs.linphone)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.zxing.core)
     debugImplementation(libs.androidx.compose.ui.tooling.preview)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

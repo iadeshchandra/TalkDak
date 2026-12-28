@@ -404,6 +404,9 @@ private fun TalkDakApp(
                 onHangUp = { engine.hangUp() },
                 onTransfer = { engine.transfer(it) },
                 onConference = { engine.conferenceAll() },
+                recordingEnabled = settings.recordingEnabled,
+                onStartRecording = { engine.startRecording() },
+                onStopRecording = { engine.stopRecording() },
             )
             else -> Column(Modifier.fillMaxSize()) {
                 if (notice.isNotBlank()) {
@@ -558,6 +561,8 @@ private fun TalkDakApp(
                     voicemailNumber = settings.voicemailNumber,
                     onVoicemailNumber = { settings.voicemailNumber = it },
                     ringtoneLabel = settings.ringtoneLabel,
+                    recordingEnabled = settings.recordingEnabled,
+                    onRecordingEnabled = { settings.recordingEnabled = it },
                     qualityMode = qualityMode,
                     onQualityMode = { mode ->
                         settings.qualityMode = mode; qualityMode = mode
@@ -620,6 +625,8 @@ private fun SettingsScreen(
     ringtoneLabel: String = "", onRingtone: (String, String) -> Unit = { _, _ -> },
     qualityMode: QualityMode = QualityMode.AUTO,
     onQualityMode: (QualityMode) -> Unit = {},
+    recordingEnabled: Boolean = false,
+    onRecordingEnabled: (Boolean) -> Unit = {},
 ) {
     var blockInput by remember { mutableStateOf("") }
     var vmInput by remember { mutableStateOf(voicemailNumber) }
@@ -793,6 +800,20 @@ private fun SettingsScreen(
                 }
             }
             item {
+                SectionHeader(L.t(lang, "কল রেকর্ডিং", "Call recording"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L.t(lang, "রেকর্ড বোতাম দেখান", "Show record button"),
+                            fontWeight = FontWeight.Bold, color = Ink50)
+                        Text(L.t(lang, RecordingPolicy.NOTICE_BN, RecordingPolicy.NOTICE_EN),
+                            color = Ink400)
+                    }
+                    var recOn by remember { mutableStateOf(recordingEnabled) }
+                    Switch(checked = recOn, onCheckedChange = {
+                        recOn = it; onRecordingEnabled(it) })
+                }
+            }
+            item {
                 Button(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth().height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
                     Text(L.t(lang, "সমস্যা নির্ণয় — কল কেন বাজল না?", "Diagnostics — why didn't it ring?"))
@@ -876,6 +897,7 @@ private fun ImportScreen(
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var fileText by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
     val openDoc = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -901,6 +923,15 @@ private fun ImportScreen(
         onProvisioning(prov, matched)
     }
 
+    if (scanning) {
+        QrScanScreen(lang, onBack = { scanning = false },
+            onScanned = { prov -> scanning = false
+                val matched = prov.providerRef?.let { ref ->
+                    packs.flatMap { it.providers }
+                        .firstOrNull { it.id == ref.substringAfter('/') } }
+                onProvisioning(prov, matched) })
+        return
+    }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         ScreenHeader(L.t(lang, "আমদানি", "Import"), onBack)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -922,9 +953,15 @@ private fun ImportScreen(
                 Text(L.t(lang, "সেটআপ কোড বসান (QR থেকে কপি করা)", "Paste setup code (copied from QR)"),
                     fontWeight = FontWeight.Bold, color = Ink50)
                 Text(L.t(lang,
-                    "কোডে পাসওয়ার্ড থাকে না — লগইন পর্দায় নিজে দেবেন। ক্যামেরা স্ক্যান এখনো নেই; কোড বসানোই পথ।",
-                    "Codes never carry your password — you type it at login. No camera scan yet; paste is the path."),
+                    "কোডে পাসওয়ার্ড থাকে না — লগইন পর্দায় নিজে দেবেন। QR স্ক্যান করুন বা কোড বসান।",
+                    "Codes never carry your password — you type it at login. Scan the QR or paste the code."),
                     color = Ink400)
+                Button(onClick = { scanning = true },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald)) {
+                    Text(L.t(lang, "QR স্ক্যান করুন", "Scan setup QR"),
+                        fontWeight = FontWeight.Bold)
+                }
                 OutlinedTextField(code, { code = it },
                     label = { Text("talkdak://add?…") }, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { applyCode(code) }, enabled = code.isNotBlank(),

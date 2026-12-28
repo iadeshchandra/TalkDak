@@ -47,6 +47,11 @@ class SettingsStore(context: Context) {
         get() = QualityMode.fromStorage(prefs.getString("quality_mode", "AUTO"))
         set(v) { prefs.edit().putString("quality_mode", v.name).apply() }
 
+    /** Call recording master switch — OFF by default, consent per call. */
+    var recordingEnabled: Boolean
+        get() = prefs.getBoolean("recording_enabled", false)
+        set(v) { prefs.edit().putBoolean("recording_enabled", v).apply() }
+
     var voicemailNumber: String
         get() = prefs.getString("voicemail_number", "") ?: ""
         set(v) { prefs.edit().putString("voicemail_number", v).apply() }

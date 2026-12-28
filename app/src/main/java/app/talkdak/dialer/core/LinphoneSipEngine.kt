@@ -232,6 +232,9 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         params.mediaEncryption =
             if (config.transport.lowercase() == "tls") MediaEncryption.SRTP
             else MediaEncryption.None
+        // Record file must be set before params are assigned (Linphone API);
+        // recording itself starts ONLY on explicit consent via startRecording().
+        runCatching { params.setRecordFile(recordPath(number)) }
         val call = c.inviteAddressWithParams(address, params) ?: return false
         currentCallState = CallUiState(
             phase = CallPhase.DIALING, remoteNumber = number,
@@ -251,6 +254,8 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         params.mediaEncryption =
             if (config?.transport?.lowercase() == "tls") MediaEncryption.SRTP
             else MediaEncryption.None
+        runCatching { params.setRecordFile(
+            recordPath(currentCallState.remoteNumber)) }
         return call.acceptWithParams(params) == 0
     }
 
@@ -299,6 +304,29 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     }
 
     override fun setCallWaiting(enabled: Boolean) { callWaiting = enabled }
+
+    private fun recordPath(number: String): String {
+        val dir = java.io.File(context.filesDir, "recordings").apply { mkdirs() }
+        return java.io.File(dir,
+            RecordingPolicy.fileName(System.currentTimeMillis(), number)).absolutePath
+    }
+
+    override fun startRecording(): Boolean {
+        val call = core?.currentCall ?: return false
+        if (currentCallState.phase != CallPhase.CONNECTED) return false
+        return runCatching {
+            call.startRecording()
+            val on = runCatching { call.currentParams?.isRecording }.getOrNull() ?: true
+            currentCallState = currentCallState.copy(recording = on)
+            emitCall(); on
+        }.getOrDefault(false)
+    }
+
+    override fun stopRecording() {
+        runCatching { core?.currentCall?.stopRecording() }
+        currentCallState = currentCallState.copy(recording = false)
+        emitCall()
+    }
 
     override fun audioRoutes(): List<AudioRoute> {
         val c = core ?: return emptyList()
@@ -389,7 +417,8 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
                 plainMessage = "On hold / হোল্ডে আছে")
             Call.State.Resuming -> base.copy(plainMessage = "Resuming… / আবার শুরু হচ্ছে…")
             Call.State.End, Call.State.Released -> base.copy(
-                phase = CallPhase.ENDED, plainMessage = "Call ended / কল শেষ")
+                phase = CallPhase.ENDED, recording = false,
+                plainMessage = "Call ended / কল শেষ")
             Call.State.Error -> base.copy(
                 phase = CallPhase.FAILED,
                 plainMessage = PlainMessages.callFailed(message))

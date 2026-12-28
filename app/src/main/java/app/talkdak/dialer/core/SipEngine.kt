@@ -49,6 +49,7 @@ data class CallUiState(
     val startedAtMs: Long = 0L,
     val durationSec: Int = 0,
     val quality: CallQualityStats = CallQualityStats(),
+    val recording: Boolean = false,
 ) {
     val isActive: Boolean get() = phase != CallPhase.NONE &&
         phase != CallPhase.ENDED && phase != CallPhase.FAILED
@@ -82,6 +83,10 @@ interface SipEngine {
     fun conferenceAll(): Boolean
     /** Off = second incoming gets busy instead of waiting. */
     fun setCallWaiting(enabled: Boolean)
+    /** Consent-first recording: caller (UI) has shown legal notice and
+     *  confirmed both sides agreed. Local file only. False if not connected. */
+    fun startRecording(): Boolean
+    fun stopRecording()
     /** Apply quality mode for current network (next calls + live caps). */
     fun setQualityMode(mode: QualityMode, net: NetworkKind)
     /** Earpiece/speaker/wired/each Bluetooth headset BY NAME (P0). */

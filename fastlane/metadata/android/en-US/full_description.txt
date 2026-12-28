@@ -1,0 +1,20 @@
+Your call, your provider, your phone.
+
+TalkDak টকডাক is a free, open-source SIP dialer for every IP-calling
+provider — English first, Bangla second. Add your provider account beside
+your SIMs and call from one dialer.
+
+- Free forever: no ads, no paywall, donations only. AGPL-3.0 open source.
+- A dialer, not a calling service: no minutes, no balance custody, and
+  your SIP password never reaches our server — there is no server.
+- Bluetooth done right: pick your headset by name mid-call.
+- Provider presets by country: pick country, pick provider, enter
+  number + password. QR setup scan; codes never carry your password.
+- Best call quality on slow networks: adaptive Opus, FEC, jitter buffer,
+  Auto/Best/Balanced/Data-saver modes, live quality indicator.
+- Secure and honest: TLS+SRTP where your provider supports it, clear
+  amber warning when it does not. Never silent cleartext.
+- SIM1/SIM2/SIP in one place, optional default-dialer role, contacts,
+  favourites, speed dial, DND/block list, voicemail, transfer, conference.
+- Consent-first call recording, off by default, local files only.
+- Elder mode with 130% type, encrypted backup, works on 2GB phones.
