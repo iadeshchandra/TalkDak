@@ -15,3 +15,6 @@ Ground rules that never bend:
 
 Before a pull request: build passes, unit tests pass, and the change is
 described in plain words — what, why, and how it was verified.
+
+- Forks must rename and re-icon: the TalkDak name/logo are not part of
+  the AGPL grant (see TRADEMARK.md). "Based on TalkDak" credit is welcome.

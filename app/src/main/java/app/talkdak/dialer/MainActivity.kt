@@ -843,9 +843,9 @@ private fun SettingsScreen(
                             context.startActivity(Intent.createChooser(share, "TalkDak backup"))
                         }.onFailure {
                             backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন।",
-                                "Use a password of at least 6 characters.")
+                                "Use a password of at least 8 characters.")
                         }
-                    }, enabled = backupPassword.length >= 6, modifier = Modifier.weight(1f)) {
+                    }, enabled = backupPassword.length >= 8, modifier = Modifier.weight(1f)) {
                         Text(L.t(lang, "শেয়ার করুন", "Share"))
                     }
                     Button(onClick = {
@@ -856,9 +856,9 @@ private fun SettingsScreen(
                             createDoc.launch("talkdak-backup.txt")
                         }.onFailure {
                             backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন।",
-                                "Use a password of at least 6 characters.")
+                                "Use a password of at least 8 characters.")
                         }
-                    }, enabled = backupPassword.length >= 6, modifier = Modifier.weight(1f)) {
+                    }, enabled = backupPassword.length >= 8, modifier = Modifier.weight(1f)) {
                         Text(L.t(lang, "ফাইলে রাখুন", "Save file"))
                     }
                 }
@@ -876,6 +876,12 @@ private fun SettingsScreen(
                     color = Ink400)
                 Text(L.t(lang, "লাইসেন্স: AGPL-3.0 · SyncOps Studio-এর তৈরি।",
                     "Licence: AGPL-3.0 · By SyncOps Studio."), color = Ink400)
+                // Anti-clone proof: compare with docs/OFFICIAL.md in the repo.
+                Text(L.t(lang, "অফিসিয়াল বিল্ড যাচাই — প্যাকেজ: ",
+                    "Official-build proof — package: ") + context.packageName, color = Ink400)
+                Text("SHA-256: " + (app.talkdak.dialer.core.OfficialProof
+                    .signingSha256(context) ?: "unknown"), color = Ink400)
+                Text(app.talkdak.dialer.core.OfficialProof.OFFICIAL_REPO, color = Emerald400)
                 Text(L.t(lang,
                     "দান: TalkDak ফ্রি থাকবে সবসময়। দানের লিংক শীঘ্রই — এখনো চালু হয়নি, তাই কোনো ভুয়া বোতাম নেই।",
                     "Donations: TalkDak stays free forever. Donation link coming — not live yet, so no fake button."),

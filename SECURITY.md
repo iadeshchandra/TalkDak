@@ -10,3 +10,8 @@ seriously and answered honestly.
   credentials; any design needing one is out of scope permanently.
 - TLS signalling and SRTP media encryption are mandatory by default with no
   silent cleartext fallback.
+
+- Clone reports (same-name app, wrong signing fingerprint — see
+  docs/OFFICIAL.md) also go via GitHub security advisory.
+- Release builds fail closed without the official signing key; the
+  public debug key must never sign a distributed release.

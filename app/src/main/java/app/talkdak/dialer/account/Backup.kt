@@ -11,29 +11,32 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
-/** Encrypted backup: PBKDF2-HMAC-SHA256 (150k) -> AES-256-GCM.
- *  Format: TALKDak1.<b64 salt>.<b64 iv>.<b64 ciphertext>
+/** Encrypted backup: PBKDF2-HMAC-SHA256 -> AES-256-GCM.
+ *  Format: TALKDak2.<b64 salt>.<b64 iv>.<b64 ciphertext> (600k iterations,
+ *  OWASP 2023). Legacy TALKDak1 (150k) still decrypts; new backups are v2.
  *  Plaintext inside the envelope is JSON with account passwords — that is
  *  the point of a backup — so the envelope password is the only key and
  *  the UI says so plainly. Pure JVM crypto: unit-tested roundtrip. */
 object BackupCrypto {
-    private const val PREFIX = "TALKDak1"
-    private const val ITERATIONS = 150_000
+    private const val PREFIX = "TALKDak2"
+    private const val LEGACY_PREFIX = "TALKDak1"
+    private const val ITERATIONS = 600_000
+    private const val LEGACY_ITERATIONS = 150_000
 
-    private fun key(password: CharArray, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(password, salt, ITERATIONS, 256)
+    private fun key(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val spec = PBEKeySpec(password, salt, iterations, 256)
         val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
             .generateSecret(spec).encoded
         return SecretKeySpec(bytes, "AES")
     }
 
     fun encrypt(plain: String, password: String): String {
-        require(password.length >= 6) { "backup password too short" }
+        require(password.length >= 8) { "backup password too short" }
         val random = SecureRandom()
         val salt = ByteArray(16).also { random.nextBytes(it) }
         val iv = ByteArray(12).also { random.nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(password.toCharArray(), salt),
+        cipher.init(Cipher.ENCRYPT_MODE, key(password.toCharArray(), salt, ITERATIONS),
             GCMParameterSpec(128, iv))
         val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         val enc = Base64.getEncoder()
@@ -44,11 +47,12 @@ object BackupCrypto {
     /** null on wrong password / corrupt file — never partial data. */
     fun decrypt(envelope: String, password: String): String? = runCatching {
         val parts = envelope.trim().split(".")
-        require(parts.size == 4 && parts[0] == PREFIX)
+        require(parts.size == 4 && (parts[0] == PREFIX || parts[0] == LEGACY_PREFIX))
+        val iterations = if (parts[0] == PREFIX) ITERATIONS else LEGACY_ITERATIONS
         val dec = Base64.getDecoder()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE,
-            key(password.toCharArray(), dec.decode(parts[1])),
+            key(password.toCharArray(), dec.decode(parts[1]), iterations),
             GCMParameterSpec(128, dec.decode(parts[2])))
         String(cipher.doFinal(dec.decode(parts[3])), Charsets.UTF_8)
     }.getOrNull()

@@ -13,3 +13,7 @@ captures/
 keystore.properties
 # Exception: pinned public DEBUG key (debug-only, never release) stays tracked
 !debug.keystore.b64
+.env
+*.env
+*.properties
+!gradle.properties

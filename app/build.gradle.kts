@@ -68,13 +68,26 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false // enable after first device proof; keep stack traces honest
+            // R8 on for release: smaller APK, no readable class names.
+            // Rules in proguard-rules.pro (Linphone/Telecom keeps).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro")
             val releaseSigning = signingConfigs.getByName("release")
             if (releaseSigning.storeFile != null) {
                 signingConfig = releaseSigning
-            } else {
-                logger.warn("TD WARNING: no release keystore configured - release build uses the DEBUG signing key. Do NOT distribute this APK.")
+            } else if (System.getenv("TD_ALLOW_DEBUG_RELEASE") == "1") {
+                // Explicit local escape hatch only; never set in CI/store.
+                logger.warn("TD WARNING: TD_ALLOW_DEBUG_RELEASE=1 - release build uses the PUBLIC debug key. Do NOT distribute.")
                 signingConfig = signingConfigs.getByName("debug")
+            } else {
+                // Fail closed (anti-clone): the debug key is public, so a
+                // debug-signed "release" could be re-signed by anyone and
+                // update over real installs. No keystore = no release.
+                throw GradleException(
+                    "TalkDak release signing not configured (TD_KEYSTORE_PATH / keystore.properties). " +
+                    "Refusing to sign a release with the public debug key. See docs/OFFICIAL.md.")
             }
         }
         debug {

@@ -1,0 +1,14 @@
+TalkDak টকডাক
+Copyright (C) 2026 Adesh Chandra / SyncOps Studio
+
+TalkDak is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See LICENSE.
+
+The TalkDak/টকডাক name and the TD + calling-handset logo are NOT covered
+by the AGPL grant. See TRADEMARK.md.
+
+Built on the Linphone SDK by Belledonne Communications (AGPL-3.0).
+Official source and builds: https://github.com/iadeshchandra/TalkDak
+Official-build proof (package ids, signing fingerprint): docs/OFFICIAL.md

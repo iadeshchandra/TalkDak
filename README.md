@@ -82,3 +82,11 @@ TalkDak is a flagship open-source product by
 keyboard. Same law for both: free forever, open forever.
 
 Easy testing: see docs/TESTING.md · Privacy: [docs/PRIVACY.md](docs/PRIVACY.md) · Changes: [CHANGELOG.md](CHANGELOG.md)
+
+## Official build? (anti-clone)
+
+Code is AGPL — forks welcome under their own name/icon. The TalkDak
+name/logo are not AGPL-licensed ([TRADEMARK.md](TRADEMARK.md)). Official
+builds, package ids, and the signing-fingerprint check:
+[docs/OFFICIAL.md](docs/OFFICIAL.md). Settings → About in the app shows
+this build's fingerprint for comparison.
