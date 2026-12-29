@@ -82,12 +82,22 @@ android {
                 logger.warn("TD WARNING: TD_ALLOW_DEBUG_RELEASE=1 - release build uses the PUBLIC debug key. Do NOT distribute.")
                 signingConfig = signingConfigs.getByName("debug")
             } else {
-                // Fail closed (anti-clone): the debug key is public, so a
+                // Fail closed (anti-clone) ONLY when a release task is
+                // actually requested: the debug key is public, so a
                 // debug-signed "release" could be re-signed by anyone and
                 // update over real installs. No keystore = no release.
-                throw GradleException(
-                    "TalkDak release signing not configured (TD_KEYSTORE_PATH / keystore.properties). " +
-                    "Refusing to sign a release with the public debug key. See docs/OFFICIAL.md.")
+                // Debug/unit-test/Appetize CI must still run without secrets.
+                val wantsRelease = gradle.startParameter.taskNames.any {
+                    it.contains("Release", ignoreCase = true) ||
+                    it.contains("bundle", ignoreCase = true)
+                }
+                if (wantsRelease) {
+                    throw GradleException(
+                        "TalkDak release signing not configured (TD_KEYSTORE_PATH / keystore.properties). " +
+                        "Refusing to sign a release with the public debug key. See docs/OFFICIAL.md.")
+                }
+                logger.warn("TD WARNING: release signing not configured; debug tasks only.")
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
         debug {
