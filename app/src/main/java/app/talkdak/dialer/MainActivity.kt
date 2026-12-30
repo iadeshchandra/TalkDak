@@ -1468,6 +1468,7 @@ private fun LoginScreen(
     onDone: () -> Unit,
     onBack: () -> Unit = onDone,
 ) {
+    val context = LocalContext.current
     val oneTap = provider?.canOneTapLogin == true && !manualMode
     var username by remember { mutableStateOf(provisioning?.username ?: "") }
     var password by remember { mutableStateOf("") }
@@ -1525,9 +1526,11 @@ private fun LoginScreen(
         }
         OutlinedTextField(username, { username = it },
             label = { Text(stringResource(R.string.login_number)) },
-            supportingText = if (provider?.usernameFormat != null) {
-                { Text("Format / ফরম্যাট: ${provider.usernameFormat}") }
-            } else null,
+            supportingText = {
+                provider?.usernameFormat?.let { fmt ->
+                    Text("Format / ফরম্যাট: $fmt")
+                }
+            },
             modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(password, { password = it },
@@ -1575,9 +1578,8 @@ private fun LoginScreen(
         Text("Link opens the provider page. TalkDak never holds money. / লিংক প্রোভাইডারের পেজ খুলবে। TalkDak টাকা রাখে না।",
             color = Ink400, fontSize = 13.sp)
         provider?.helpUrl?.takeIf { it.startsWith("https://") }?.let { help ->
-            val ctx = LocalContext.current
             TextButton(onClick = {
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(help))) }
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(help))) }
             }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Provider setup help / প্রোভাইডারের সেটআপ সাহায্য") }
         }
         Spacer(Modifier.height(16.dp))
@@ -1637,6 +1639,7 @@ private fun AccountsScreen(
     onAdd: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1692,9 +1695,8 @@ private fun AccountsScreen(
                         }
                         Row {
                             account.rechargeUrl?.let { url ->
-                                val ctx = LocalContext.current
                                 TextButton(onClick = {
-                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
                                         android.net.Uri.parse(url))) }
                                 }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Balance / ব্যালেন্স") }
                             }
