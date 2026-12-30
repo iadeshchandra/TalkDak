@@ -314,6 +314,7 @@ fun CallLogScreen(lang: String = "en", entries: List<CallLogEntry>, onBack: () -
     onUpdateEntry: (CallLogEntry) -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(Parity.LogFilter.ALL) }
+    var editing by remember { mutableStateOf<CallLogEntry?>(null) }
     val shown = entries.filter {
         Parity.logMatches(it.status, it.incoming, filter) &&
             (query.isBlank() || it.remoteNumber.contains(query) ||
@@ -344,7 +345,6 @@ fun CallLogScreen(lang: String = "en", entries: List<CallLogEntry>, onBack: () -
                 "Your TalkDak calls will live here, each with its account. / আপনার কল এখানে থাকবে, অ্যাকাউন্টসহ।")
         }
         val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH) }
-    var editing by remember { mutableStateOf<CallLogEntry?>(null) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(shown) { e ->
                 Surface(onClick = { onCallBack(e.remoteNumber) },
@@ -383,43 +383,54 @@ fun CallLogScreen(lang: String = "en", entries: List<CallLogEntry>, onBack: () -
     }
 
     editing?.let { e ->
-        var note by remember(e.atMs) { mutableStateOf(e.note) }
-        var tags by remember(e.atMs) { mutableStateOf(e.tags) }
-        AlertDialog(onDismissRequest = { editing = null },
-            title = { Text(L.t(lang, "নোট: ${e.remoteNumber}", "Note for ${e.remoteNumber}")) },
-            text = { Column {
-                OutlinedTextField(note, { note = it }, label = { Text(L.t(lang, "নোট (শুধু এই ফোনে)", "Note (only on this phone)")) },
-                    modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                CallNotes.SUGGESTED_TAGS.chunked(3).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        row.forEach { t -> FilterChip(selected = t in tags,
-                            onClick = { tags = CallNotes.toggleTag(tags, t) },
-                            label = { Text(t, fontSize = 12.sp) }, modifier = Modifier.heightIn(min = 48.dp)) }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(L.t(lang, "কলব্যাক মনে করিয়ে দিন:", "Remind me to call back:"),
-                    color = Ink400, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CallNotes.REMINDER_MINUTES.forEach { m ->
-                        FilterChip(selected = false, onClick = {
-                            onUpdateEntry(e.copy(note = note.trim(), tags = tags,
-                                callbackAtMs = CallNotes.callbackAt(System.currentTimeMillis(), m)))
-                            editing = null
-                        }, label = { Text(if (m < 60) "${m}m" else "${m / 60}h", fontSize = 12.sp) }, modifier = Modifier.heightIn(min = 48.dp))
-                    }
-                    if (e.callbackAtMs > 0) FilterChip(selected = true, onClick = {
-                        onUpdateEntry(e.copy(note = note.trim(), tags = tags, callbackAtMs = 0L))
-                        editing = null
-                    }, label = { Text(L.t(lang, "মুছুন", "Clear"), fontSize = 12.sp) }, modifier = Modifier.heightIn(min = 48.dp))
-                }
-            } },
-            confirmButton = { TextButton(onClick = {
-                onUpdateEntry(e.copy(note = note.trim(), tags = tags)); editing = null
-            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(L.t(lang, "রাখুন", "Save")) } },
-            dismissButton = { TextButton(onClick = { editing = null }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(L.t(lang, "বাতিল", "Cancel")) } })
+        CallNoteDialog(lang, e, onDismiss = { editing = null },
+            onSave = { updated -> onUpdateEntry(updated); editing = null })
     }
+
 }
 
+/** Note/tags/callback editor for one log entry. Local only. */
+@Composable
+private fun CallNoteDialog(lang: String, e: CallLogEntry,
+    onDismiss: () -> Unit, onSave: (CallLogEntry) -> Unit) {
+    var note by remember(e.atMs, e.remoteNumber) { mutableStateOf(e.note) }
+    var tags by remember(e.atMs, e.remoteNumber) { mutableStateOf(e.tags) }
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text(L.t(lang, "নোট: ${e.remoteNumber}", "Note for ${e.remoteNumber}")) },
+        text = { Column {
+            OutlinedTextField(note, { note = it },
+                label = { Text(L.t(lang, "নোট (শুধু এই ফোনে)", "Note (only on this phone)")) },
+                modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            CallNotes.SUGGESTED_TAGS.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { t -> FilterChip(selected = t in tags,
+                        onClick = { tags = CallNotes.toggleTag(tags, t) },
+                        label = { Text(t, fontSize = 12.sp) },
+                        modifier = Modifier.heightIn(min = 48.dp)) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(L.t(lang, "কলব্যাক মনে করিয়ে দিন:", "Remind me to call back:"),
+                color = Ink400, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CallNotes.REMINDER_MINUTES.forEach { m ->
+                    FilterChip(selected = false, onClick = {
+                        onSave(e.copy(note = note.trim(), tags = tags,
+                            callbackAtMs = CallNotes.callbackAt(System.currentTimeMillis(), m)))
+                    }, label = { Text(if (m < 60) "${m}m" else "${m / 60}h", fontSize = 12.sp) },
+                        modifier = Modifier.heightIn(min = 48.dp))
+                }
+                if (e.callbackAtMs > 0) FilterChip(selected = true, onClick = {
+                    onSave(e.copy(note = note.trim(), tags = tags, callbackAtMs = 0L))
+                }, label = { Text(L.t(lang, "মুছুন", "Clear"), fontSize = 12.sp) },
+                    modifier = Modifier.heightIn(min = 48.dp))
+            }
+        } },
+        confirmButton = { TextButton(onClick = {
+            onSave(e.copy(note = note.trim(), tags = tags))
+        }, modifier = Modifier.heightIn(min = 48.dp)) { Text(L.t(lang, "রাখুন", "Save")) } },
+        dismissButton = { TextButton(onClick = onDismiss,
+            modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(L.t(lang, "বাতিল", "Cancel")) } })
+}
