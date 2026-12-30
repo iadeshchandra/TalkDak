@@ -1,5 +1,6 @@
 package app.talkdak.dialer
 
+import app.talkdak.dialer.core.CallTheme
 import app.talkdak.dialer.core.CallbackReminder
 
 import android.Manifest
@@ -182,6 +183,7 @@ private fun TalkDakApp(
     var dnd by remember { mutableStateOf(settings.dnd) }
     var callWaiting by remember { mutableStateOf(settings.callWaiting) }
     var qualityMode by remember { mutableStateOf(settings.qualityMode) }
+    var callTheme by remember { mutableStateOf(settings.callTheme) }
     var networkKind by remember { mutableStateOf(NetworkQuality.detect(context)) }
     var voicemailCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var lastLoggedKey by remember { mutableStateOf("") }
@@ -392,6 +394,7 @@ private fun TalkDakApp(
                     }
                 },
                 onDecline = { engine.decline() },
+                callTheme = callTheme, elder = elder,
             )
             callState.isActive -> InCallScreen(
                 state = callState,
@@ -410,6 +413,7 @@ private fun TalkDakApp(
                 recordingEnabled = settings.recordingEnabled,
                 onStartRecording = { engine.startRecording() },
                 onStopRecording = { engine.stopRecording() },
+                callTheme = callTheme, elder = elder,
             )
             else -> Column(Modifier.fillMaxSize()) {
                 if (notice.isNotBlank()) {
@@ -591,6 +595,10 @@ private fun TalkDakApp(
                         networkKind = NetworkQuality.detect(context)
                         engine.setQualityMode(mode, networkKind)
                     },
+                    callTheme = callTheme,
+                    onCallTheme = { theme ->
+                        settings.callTheme = theme; callTheme = theme
+                    },
                     onRingtone = { uri, label ->
                         settings.ringtoneUri = uri; settings.ringtoneLabel = label
                     },
@@ -649,6 +657,8 @@ private fun SettingsScreen(
     onQualityMode: (QualityMode) -> Unit = {},
     recordingEnabled: Boolean = false,
     onRecordingEnabled: (Boolean) -> Unit = {},
+    callTheme: CallTheme = CallTheme.EMERALD_PULSE,
+    onCallTheme: (CallTheme) -> Unit = {},
 ) {
     var blockInput by remember { mutableStateOf("") }
     var vmInput by remember { mutableStateOf(voicemailNumber) }
@@ -759,6 +769,23 @@ private fun SettingsScreen(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+                SectionHeader(L.t(lang, "কল স্ক্রিন থিম", "Call screen theme"))
+                Text(L.t(lang,
+                    "ইনকামিং ও চলমান কলের পেছনের দৃশ্য। বড়দের মোডে থিম থাকবে, নড়াচড়া বন্ধ থাকবে।",
+                    "Backdrop for incoming and in-call screens. Elder mode keeps the theme, stops the motion."),
+                    color = Ink400)
+                Spacer(Modifier.height(8.dp))
+                CallTheme.entries.chunked(2).forEach { rowThemes ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowThemes.forEach { theme ->
+                            FilterChip(selected = callTheme == theme,
+                                onClick = { onCallTheme(theme) },
+                                label = { Text(L.t(lang, theme.labelBn(), theme.labelEn())) },
+                                modifier = Modifier.heightIn(min = 48.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 SectionHeader(L.t(lang, "কল নিয়ন্ত্রণ", "Call controls"))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

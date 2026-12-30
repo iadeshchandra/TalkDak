@@ -58,6 +58,8 @@ fun InCallScreen(
     recordingEnabled: Boolean = false,
     onStartRecording: () -> Boolean = { false },
     onStopRecording: () -> Unit = {},
+    callTheme: CallTheme = CallTheme.EMERALD_PULSE,
+    elder: Boolean = false,
 ) {
     var showKeypad by remember { mutableStateOf(false) }
     var showRoutes by remember { mutableStateOf(false) }
@@ -73,6 +75,7 @@ fun InCallScreen(
         while (true) { delay(3000); onPollRoutes() }
     }
 
+    CallThemeBackground(callTheme, elder) {
     Column(Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(16.dp))
@@ -174,6 +177,7 @@ fun InCallScreen(
             Text("End call / কল শেষ করুন", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
     }
+    }
 
     if (showRecordConsent) {
         AlertDialog(
@@ -259,8 +263,10 @@ fun InCallScreen(
 
 /** Incoming: pulsing avatar, identity, big answer/decline. */
 @Composable
-fun IncomingCallScreen(state: CallUiState, onAnswer: () -> Unit, onDecline: () -> Unit) {
+fun IncomingCallScreen(state: CallUiState, onAnswer: () -> Unit, onDecline: () -> Unit,
+    callTheme: CallTheme = CallTheme.EMERALD_PULSE, elder: Boolean = false) {
     val haptics = LocalHapticFeedback.current
+    CallThemeBackground(callTheme, elder) {
     Column(Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(40.dp))
@@ -305,6 +311,7 @@ fun IncomingCallScreen(state: CallUiState, onAnswer: () -> Unit, onDecline: () -
             }
         }
         Spacer(Modifier.height(36.dp))
+    }
     }
 }
 

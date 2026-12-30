@@ -4,6 +4,7 @@ import android.content.Context
 import app.talkdak.dialer.core.CallRoute
 import app.talkdak.dialer.core.RouteMemory
 import app.talkdak.dialer.core.Favourite
+import app.talkdak.dialer.core.CallTheme
 import app.talkdak.dialer.core.QualityMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +49,11 @@ class SettingsStore(context: Context) {
         set(v) { prefs.edit().putString("quality_mode", v.name).apply() }
 
     /** Call recording master switch, OFF by default, consent per call. */
+    /** Call screen theme, user selectable, Emerald Pulse default. */
+    var callTheme: CallTheme
+        get() = CallTheme.fromStorage(prefs.getString("call_theme", null))
+        set(v) { prefs.edit().putString("call_theme", v.name).apply() }
+
     var recordingEnabled: Boolean
         get() = prefs.getBoolean("recording_enabled", false)
         set(v) { prefs.edit().putBoolean("recording_enabled", v).apply() }

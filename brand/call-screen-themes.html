@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TalkDak Call Screen Themes</title>
+<style>
+*{box-sizing:border-box;margin:0;font-family:Inter,system-ui,sans-serif}
+body{background:#020617;color:#f8fafc;padding:32px 20px 48px}
+h1{font-size:30px;text-align:center}h1 span{color:#34d399}
+.sub{text-align:center;color:#94a3b8;margin:8px auto 30px;max-width:640px;line-height:1.5}
+.grid{display:flex;flex-wrap:wrap;gap:28px;justify-content:center}
+.card{text-align:center;cursor:pointer}
+.card h2{font-size:18px;margin-bottom:4px}.card p{color:#94a3b8;font-size:13px;margin-bottom:14px}
+.phone{width:280px;height:580px;border-radius:42px;border:3px solid #1e293b;overflow:hidden;position:relative;margin:auto;box-shadow:0 24px 60px rgba(0,0,0,.55);transition:transform .25s,border-color .25s}
+.card:hover .phone{transform:translateY(-6px)}
+.card.sel .phone{border-color:#34d399}
+.badge{display:none;margin-top:12px;color:#020617;background:#34d399;font-weight:700;border-radius:999px;padding:6px 16px;font-size:13px}
+.card.sel .badge{display:inline-block}
+.inner{position:relative;z-index:3;height:100%;display:flex;flex-direction:column;align-items:center;padding:34px 20px 26px}
+.id{background:rgba(2,6,23,.55);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.18);padding:7px 16px;border-radius:999px;font-size:13px;font-weight:600}
+.avatar{width:104px;height:104px;border-radius:50%;margin-top:44px;display:grid;place-items:center;font-size:42px;font-weight:800;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.45);backdrop-filter:blur(6px);animation:breathe 3s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.06)}}
+.num{font-size:27px;font-weight:800;margin-top:18px;letter-spacing:.5px}
+.name{color:rgba(255,255,255,.85);margin-top:4px}
+.timer{font-size:19px;font-weight:600;margin-top:8px;font-variant-numeric:tabular-nums}
+.enc{margin-top:12px;background:rgba(52,211,153,.18);border:1px solid rgba(52,211,153,.55);color:#a7f3d0;padding:5px 14px;border-radius:999px;font-size:12.5px;font-weight:600}
+.controls{margin-top:auto;display:grid;grid-template-columns:repeat(3,64px);gap:16px;justify-items:center}
+.ctl{width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.14);backdrop-filter:blur(8px);color:#fff;font-size:23px;display:grid;place-items:center;cursor:pointer;transition:.2s}
+.ctl:hover{background:rgba(255,255,255,.3);transform:scale(1.07)}
+.ctl.on{background:#34d399;color:#020617}
+.lbl{font-size:11px;color:rgba(255,255,255,.85);margin-top:5px;text-align:center}
+.hang{margin-top:22px;width:190px;height:60px;border:none;border-radius:999px;background:#ef4444;color:#fff;font-size:18px;font-weight:800;cursor:pointer;box-shadow:0 10px 28px rgba(239,68,68,.45);transition:.2s}
+.hang:hover{transform:scale(1.04)}
+/* Aurora */
+.aurora{background:linear-gradient(160deg,#0f172a,#134e4a 55%,#1e1b4b)}
+.aurora .wave{position:absolute;width:560px;height:560px;border-radius:43% 57% 60% 40%/50% 45% 55% 50%;filter:blur(38px);opacity:.75;animation:drift 9s ease-in-out infinite alternate}
+.aurora .w1{background:#0d9488;top:-190px;left:-150px}
+.aurora .w2{background:#7c3aed;bottom:-220px;right:-160px;animation-delay:-4s}
+.aurora .w3{background:#059669;width:340px;height:340px;top:34%;left:16%;opacity:.5;animation-delay:-2s}
+@keyframes drift{to{transform:translate(46px,34px) rotate(38deg) scale(1.14)}}
+/* Emerald pulse */
+.pulse{background:radial-gradient(circle at 50% 34%,#064e3b,#020617 72%)}
+.pulse .ring{position:absolute;left:50%;top:190px;width:120px;height:120px;margin:-60px;border:2px solid rgba(52,211,153,.75);border-radius:50%;animation:ring 3.2s ease-out infinite}
+.pulse .r2{animation-delay:1.05s}.pulse .r3{animation-delay:2.1s}
+@keyframes ring{to{transform:scale(3.1);opacity:0}}
+.pulse .avatar{background:#065f46;border-color:#34d399;color:#a7f3d0}
+/* Sunset glass */
+.sunset{background:linear-gradient(175deg,#7c2d12,#be185d 52%,#312e81)}
+.sunset .orb{position:absolute;border-radius:50%;filter:blur(2px);animation:float 7s ease-in-out infinite alternate}
+.sunset .o1{width:190px;height:190px;background:radial-gradient(circle at 35% 35%,#fde68a,#f97316);top:56px;right:-52px;opacity:.92}
+.sunset .o2{width:110px;height:110px;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.5);bottom:150px;left:-36px;animation-delay:-3s}
+.sunset .o3{width:64px;height:64px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.45);top:270px;right:26px;animation-delay:-1.5s}
+@keyframes float{to{transform:translateY(-26px)}}
+.sunset .panel{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.32);backdrop-filter:blur(14px);border-radius:26px;padding:18px 22px;margin-top:16px;width:100%}
+/* Minimal dark */
+.minimal{background:#050505}
+.minimal .avatar{background:#111;border-color:#333;animation:none;color:#e5e5e5}
+.minimal .id,.minimal .enc{background:#111;border-color:#2a2a2a;color:#d4d4d4}
+.minimal .ctl{background:#141414;border-color:#2c2c2c;backdrop-filter:none}
+.minimal .line{width:44px;height:3px;border-radius:9px;background:#34d399;margin-top:20px}
+.note{text-align:center;color:#94a3b8;margin-top:34px;line-height:1.6}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<h1>TalkDak <span>Call Screen</span> Themes</h1>
+<p class="sub">Four beautiful modern animated call screens. The user chooses in Settings, Call screen theme. English first, Bangla second. Elder mode keeps the theme but stops the motion for calm and battery.</p>
+<div class="grid" id="grid"></div>
+<p class="note">Tap a phone to select it in this preview. In the app the choice is saved on the phone and applies to incoming and in-call screens.<br>কল স্ক্রিনের থিম সেটিংস থেকে বদলানো যাবে।</p>
+<script>
+const themes=[
+ {cls:'aurora',title:'1. Aurora',desc:'Gradient waves drifting, premium flagship feel',bg:'<div class="wave w1"></div><div class="wave w2"></div><div class="wave w3"></div>'},
+ {cls:'pulse',title:'2. Emerald Pulse',desc:'TalkDak emerald rings from the avatar',bg:'<div class="ring"></div><div class="ring r2"></div><div class="ring r3"></div>'},
+ {cls:'sunset',title:'3. Sunset Glass',desc:'Warm sunset with frosted glass panel',bg:'<div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>'},
+ {cls:'minimal',title:'4. Minimal Dark',desc:'Calm, battery friendly, elder friendly',bg:''}];
+const grid=document.getElementById('grid');
+themes.forEach((t,i)=>{
+ const d=document.createElement('div');d.className='card'+(i===1?' sel':'');
+ d.innerHTML=`<h2>${t.title}</h2><p>${t.desc}</p>
+ <div class="phone ${t.cls}">${t.bg}<div class="inner">
+  <div class="id">Bangla Call · 09649</div>
+  <div class="avatar">R</div>
+  ${t.cls==='minimal'?'<div class="line"></div>':''}
+  <div class="num">09649 123456</div><div class="name">Rahim Uddin</div>
+  <div class="timer">02:47</div>
+  <div class="enc">🔒 Encrypted · TLS + SRTP</div>
+  <div class="controls">
+   <div><button class="ctl" aria-label="Mute">🎙</button><div class="lbl">Mute</div></div>
+   <div><button class="ctl" aria-label="Speaker">🔊</button><div class="lbl">Speaker</div></div>
+   <div><button class="ctl" aria-label="Keypad">⌨</button><div class="lbl">Keypad</div></div>
+  </div>
+  <button class="hang">End call</button>
+ </div></div><span class="badge">Selected ✓</span>`;
+ d.onclick=e=>{if(e.target.closest('button'))return;
+  document.querySelectorAll('.card').forEach(c=>c.classList.remove('sel'));d.classList.add('sel')};
+ grid.appendChild(d);
+});
+document.querySelectorAll('.ctl').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+let s=167;setInterval(()=>{s++;const v=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+ document.querySelectorAll('.timer').forEach(e=>e.textContent=v)},1000);
+</script></body></html>
