@@ -44,13 +44,9 @@ object NetworkQuality {
                     TelephonyManager.NETWORK_TYPE_1xRTT,
                     TelephonyManager.NETWORK_TYPE_IDEN,
                     TelephonyManager.NETWORK_TYPE_GSM -> NetworkKind.CELL_2G
-                    else -> when {
-                        caps.linkDownstreamBandwidthKbps in 1..500 ->
-                            NetworkKind.CELL_2G
-                        caps.linkDownstreamBandwidthKbps in 501..5000 ->
-                            NetworkKind.CELL_3G
-                        else -> NetworkKind.CELL_4G
-                    }
+                    // Generation unknown: say so. Bandwidth is an estimate,
+                    // not a generation, and must not be shown as fact.
+                    else -> NetworkKind.UNKNOWN
                 }
             }
             else -> NetworkKind.UNKNOWN

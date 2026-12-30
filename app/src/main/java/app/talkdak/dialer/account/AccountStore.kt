@@ -57,7 +57,7 @@ object KeystoreCrypto {
 }
 
 /** JSON shape for one stored account. Password field holds only the
- *  Keystore-encrypted blob. Pure encode/decode — unit-tested. */
+ *  Keystore-encrypted blob. Pure encode/decode, unit-tested. */
 object AccountJson {
     fun encode(accounts: List<Pair<SipAccountConfig, String>>): String {
         val arr = JSONArray()
@@ -148,9 +148,12 @@ data class CallLogEntry(
     val incoming: Boolean,
     val status: String, // answered | missed | declined | failed | outgoing
     val durationSec: Int,
+    val note: String = "",
+    val tags: List<String> = emptyList(),
+    val callbackAtMs: Long = 0L,
 )
 
-/** Own SIP call log only — no READ_CALL_LOG permission, ever. */
+/** Own SIP call log only, no READ_CALL_LOG permission, ever. */
 class CallLogStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("talkdak_calllog", Context.MODE_PRIVATE)
@@ -165,18 +168,29 @@ class CallLogStore(context: Context) {
                 atMs = o.optLong("at"), remoteNumber = o.optString("number"),
                 accountLabel = o.optString("account"), incoming = o.optBoolean("incoming"),
                 status = o.optString("status"), durationSec = o.optInt("duration"),
+                note = o.optString("note"),
+                tags = o.optJSONArray("tags")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList(),
+                callbackAtMs = o.optLong("callbackAt"),
             )
         }.sortedByDescending { it.atMs }
     }
 
-    fun add(entry: CallLogEntry) {
-        val all = (listOf(entry) + load()).take(200)
+    fun add(entry: CallLogEntry) = saveAll((listOf(entry) + load()).take(200))
+
+    /** Edit note/tags/callback of one entry (matched by timestamp+number). */
+    fun update(entry: CallLogEntry) = saveAll(load().map {
+        if (it.atMs == entry.atMs && it.remoteNumber == entry.remoteNumber) entry else it
+    })
+
+    private fun saveAll(all: List<CallLogEntry>) {
         val arr = JSONArray()
         all.forEach { e ->
             arr.put(JSONObject().apply {
                 put("at", e.atMs); put("number", e.remoteNumber)
                 put("account", e.accountLabel); put("incoming", e.incoming)
                 put("status", e.status); put("duration", e.durationSec)
+                put("note", e.note); put("callbackAt", e.callbackAtMs)
+                put("tags", JSONArray(e.tags))
             })
         }
         prefs.edit().putString(KEY, arr.toString()).apply()

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talkdak.dialer.account.CallLogEntry
 import app.talkdak.dialer.core.*
+import app.talkdak.dialer.settings.L
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -46,6 +47,7 @@ fun InCallScreen(
     cleartextTransport: Boolean,
     routes: List<AudioRoute>,
     onRefreshRoutes: () -> Unit,
+    onPollRoutes: () -> Unit = onRefreshRoutes,
     onPickRoute: (String) -> Unit,
     onMute: (Boolean) -> Unit,
     onHold: (Boolean) -> Unit,
@@ -64,7 +66,12 @@ fun InCallScreen(
     var actionNotice by remember { mutableStateOf("") }
     var showRecordConsent by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    LaunchedEffect(state.phase) { onRefreshRoutes() }
+    // Poll while in call so a headset connecting mid-call appears and
+    // auto-routes. Poll never re-asks Bluetooth permission.
+    LaunchedEffect(state.phase) {
+        onRefreshRoutes()
+        while (true) { delay(3000); onPollRoutes() }
+    }
 
     Column(Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -106,7 +113,7 @@ fun InCallScreen(
             colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Ink50),
             modifier = Modifier.fillMaxWidth().height(64.dp)
                 .semantics { contentDescription = "Audio route. Tap to change." }) {
-            Text("🎧  ${currentRoute?.displayName ?: "Audio / অডিও"}  ▾", fontSize = 18.sp,
+            Text("Audio: ${currentRoute?.displayName ?: "Audio / অডিও"}  ▾", fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(16.dp))
@@ -128,7 +135,7 @@ fun InCallScreen(
                     if (state.recording) onStopRecording()
                     else showRecordConsent = true
                 },
-                label = { Text(if (state.recording) "● REC — stop" else "Record / রেকর্ড") },
+                label = { Text(if (state.recording) "● REC, stop" else "Record / রেকর্ড") },
                 modifier = Modifier.height(52.dp))
             FilterChip(selected = false, onClick = {
                     actionNotice = if (onConference()) "Conference started / কনফারেন্স শুরু"
@@ -178,12 +185,12 @@ fun InCallScreen(
                 Button(onClick = {
                     showRecordConsent = false
                     actionNotice = if (onStartRecording())
-                        "● Recording — both sides agreed / রেকর্ড হচ্ছে"
+                        "● Recording, both sides agreed / রেকর্ড হচ্ছে"
                         else "Recording could not start / রেকর্ড শুরু হয়নি"
-                }) { Text("Both agreed — start / দুজনেই রাজি") }
+                }) { Text("Both agreed, start / দুজনেই রাজি") }
             },
             dismissButton = {
-                TextButton(onClick = { showRecordConsent = false }) {
+                TextButton(onClick = { showRecordConsent = false }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Cancel / বাতিল") }
             },
         )
@@ -204,12 +211,12 @@ fun InCallScreen(
                 Button(onClick = {
                     actionNotice = if (onTransfer(transferNumber.filter { it.isDigit() || it == '+' }))
                         "Transferring… / পাঠানো হচ্ছে…"
-                        else "Transfer failed — provider may not allow it. / পাঠানো যায়নি।"
+                        else "Transfer failed, provider may not allow it. / পাঠানো যায়নি।"
                     showTransfer = false
                 }, enabled = transferNumber.isNotBlank()) { Text("Transfer") }
             },
             dismissButton = {
-                TextButton(onClick = { showTransfer = false }) { Text("Cancel / বাতিল") }
+                TextButton(onClick = { showTransfer = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel / বাতিল") }
             },
         )
     }
@@ -227,10 +234,10 @@ fun InCallScreen(
                                 contentColor = Ink50),
                             modifier = Modifier.fillMaxWidth().height(58.dp)) {
                             Text((when (route.kind) {
-                                AudioRouteKind.BLUETOOTH -> "🎧 Bluetooth · "
-                                AudioRouteKind.SPEAKER -> "🔊 Speaker / স্পিকার · "
-                                AudioRouteKind.EARPIECE -> "📱 Earpiece / কান · "
-                                AudioRouteKind.WIRED -> "🎧 Wired / তার · "
+                                AudioRouteKind.BLUETOOTH -> "Bluetooth · "
+                                AudioRouteKind.SPEAKER -> "Speaker / স্পিকার · "
+                                AudioRouteKind.EARPIECE -> "Earpiece / কান · "
+                                AudioRouteKind.WIRED -> "Wired / তার · "
                                 AudioRouteKind.OTHER -> ""
                             }) + route.displayName +
                                 if (route.isCurrent) "  ✓" else "", fontSize = 17.sp)
@@ -244,7 +251,7 @@ fun InCallScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { showRoutes = false }) { Text("Close / বন্ধ") }
+                TextButton(onClick = { showRoutes = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close / বন্ধ") }
             },
         )
     }
@@ -303,17 +310,20 @@ fun IncomingCallScreen(state: CallUiState, onAnswer: () -> Unit, onDecline: () -
 
 /** Own SIP call log: cards, identity every row, warm empty state. */
 @Composable
-fun CallLogScreen(entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (String) -> Unit) {
+fun CallLogScreen(lang: String = "en", entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (String) -> Unit,
+    onUpdateEntry: (CallLogEntry) -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(Parity.LogFilter.ALL) }
     val shown = entries.filter {
         Parity.logMatches(it.status, it.incoming, filter) &&
             (query.isBlank() || it.remoteNumber.contains(query) ||
-                it.accountLabel.contains(query, ignoreCase = true))
+                it.accountLabel.contains(query, ignoreCase = true) ||
+                it.note.contains(query, ignoreCase = true) ||
+                it.tags.any { t -> t.contains(query, ignoreCase = true) })
     }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back / পেছনে") }
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← Back / পেছনে") }
             Text("Call log / কল লগ", fontSize = 24.sp,
                 fontWeight = FontWeight.Bold, color = Ink50)
         }
@@ -321,11 +331,12 @@ fun CallLogScreen(entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (
             label = { Text("Search log / লগ খুঁজুন") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(vertical = 8.dp)) {
-            listOf(Parity.LogFilter.ALL to "All", Parity.LogFilter.MISSED to "Missed",
-                Parity.LogFilter.INCOMING to "Incoming",
-                Parity.LogFilter.OUTGOING to "Outgoing").forEach { (f, label) ->
+            listOf(Parity.LogFilter.ALL to L.t(lang, "সব", "All"),
+                Parity.LogFilter.MISSED to L.t(lang, "মিসড", "Missed"),
+                Parity.LogFilter.INCOMING to L.t(lang, "ইনকামিং", "Incoming"),
+                Parity.LogFilter.OUTGOING to L.t(lang, "আউটগোয়িং", "Outgoing")).forEach { (f, label) ->
                 FilterChip(selected = filter == f, onClick = { filter = f },
-                    label = { Text(label) })
+                    label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp))
             }
         }
         if (shown.isEmpty()) {
@@ -333,6 +344,7 @@ fun CallLogScreen(entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (
                 "Your TalkDak calls will live here, each with its account. / আপনার কল এখানে থাকবে, অ্যাকাউন্টসহ।")
         }
         val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH) }
+    var editing by remember { mutableStateOf<CallLogEntry?>(null) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(shown) { e ->
                 Surface(onClick = { onCallBack(e.remoteNumber) },
@@ -349,11 +361,65 @@ fun CallLogScreen(entries: List<CallLogEntry>, onBack: () -> Unit, onCallBack: (
                                 " · ${fmt.format(Date(e.atMs))}",
                                 color = if (e.status == "missed" || e.status == "failed")
                                     Red500 else Ink400, fontSize = 13.sp)
+                            if (e.note.isNotBlank()) Text(e.note, color = Ink50, fontSize = 13.sp, maxLines = 2)
+                            if (e.tags.isNotEmpty()) Text(e.tags.joinToString("  ") { "#$it" },
+                                color = Emerald400, fontSize = 12.sp)
+                            if (e.callbackAtMs > System.currentTimeMillis())
+                                Text(L.t(lang, "কলব্যাক: ", "Call back: ") + fmt.format(Date(e.callbackAtMs)),
+                                    color = Emerald400, fontSize = 12.sp)
                         }
-                        Text("☎", color = Emerald400, fontSize = 20.sp)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("☎", color = Emerald400, fontSize = 20.sp)
+                            TextButton(onClick = { editing = e }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(if (e.note.isBlank() && e.tags.isEmpty())
+                                    L.t(lang, "নোট", "Note") else L.t(lang, "সম্পাদনা", "Edit"),
+                                    color = Emerald400, fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
             }
         }
     }
+
+    editing?.let { e ->
+        var note by remember(e.atMs) { mutableStateOf(e.note) }
+        var tags by remember(e.atMs) { mutableStateOf(e.tags) }
+        AlertDialog(onDismissRequest = { editing = null },
+            title = { Text(L.t(lang, "নোট: ${e.remoteNumber}", "Note for ${e.remoteNumber}")) },
+            text = { Column {
+                OutlinedTextField(note, { note = it }, label = { Text(L.t(lang, "নোট (শুধু এই ফোনে)", "Note (only on this phone)")) },
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                CallNotes.SUGGESTED_TAGS.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { t -> FilterChip(selected = t in tags,
+                            onClick = { tags = CallNotes.toggleTag(tags, t) },
+                            label = { Text(t, fontSize = 12.sp) }, modifier = Modifier.heightIn(min = 48.dp)) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(L.t(lang, "কলব্যাক মনে করিয়ে দিন:", "Remind me to call back:"),
+                    color = Ink400, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CallNotes.REMINDER_MINUTES.forEach { m ->
+                        FilterChip(selected = false, onClick = {
+                            onUpdateEntry(e.copy(note = note.trim(), tags = tags,
+                                callbackAtMs = CallNotes.callbackAt(System.currentTimeMillis(), m)))
+                            editing = null
+                        }, label = { Text(if (m < 60) "${m}m" else "${m / 60}h", fontSize = 12.sp) }, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                    if (e.callbackAtMs > 0) FilterChip(selected = true, onClick = {
+                        onUpdateEntry(e.copy(note = note.trim(), tags = tags, callbackAtMs = 0L))
+                        editing = null
+                    }, label = { Text(L.t(lang, "মুছুন", "Clear"), fontSize = 12.sp) }, modifier = Modifier.heightIn(min = 48.dp))
+                }
+            } },
+            confirmButton = { TextButton(onClick = {
+                onUpdateEntry(e.copy(note = note.trim(), tags = tags)); editing = null
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(L.t(lang, "রাখুন", "Save")) } },
+            dismissButton = { TextButton(onClick = { editing = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(L.t(lang, "বাতিল", "Cancel")) } })
+    }
 }
+

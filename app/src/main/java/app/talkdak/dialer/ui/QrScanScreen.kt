@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** QR provisioning scan: CameraX preview + ZXing core decode (no ML Kit,
  *  F-Droid-clean, floor-proof). Camera permission asked only here, in
- *  context. Only talkdak://add codes are accepted — and codes never carry
+ *  context. Only talkdak://add codes are accepted, and codes never carry
  *  a password (ProvisioningParser ignores any password parameter). */
 @Composable
 fun QrScanScreen(lang: String, onBack: () -> Unit, onScanned: (Provisioning) -> Unit) {
@@ -56,7 +56,7 @@ fun QrScanScreen(lang: String, onBack: () -> Unit, onScanned: (Provisioning) -> 
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← " + L.t(lang, "পেছনে", "Back")) }
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← " + L.t(lang, "পেছনে", "Back")) }
             Text(L.t(lang, "QR স্ক্যান করুন", "Scan setup QR"),
                 fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink50)
         }
@@ -71,8 +71,8 @@ fun QrScanScreen(lang: String, onBack: () -> Unit, onScanned: (Provisioning) -> 
                     val prov = ProvisioningParser.parse(raw)
                     if (prov != null) onScanned(prov)
                     else notice = L.t(lang,
-                        "এটি TalkDak সেটআপ QR নয় — আবার চেষ্টা করুন।",
-                        "That is not a TalkDak setup QR — try again.")
+                        "এটি TalkDak সেটআপ QR নয়, আবার চেষ্টা করুন।",
+                        "That is not a TalkDak setup QR, try again.")
                 })
             denied -> Column(horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth().padding(top = 32.dp)) {
@@ -85,7 +85,7 @@ fun QrScanScreen(lang: String, onBack: () -> Unit, onScanned: (Provisioning) -> 
                     modifier = Modifier.height(52.dp)) {
                     Text(L.t(lang, "ক্যামেরার অনুমতি দিন", "Allow camera"))
                 }
-                TextButton(onClick = onBack) {
+                TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(L.t(lang, "কোড বসান", "Paste code instead"))
                 }
             }

@@ -26,7 +26,7 @@ import org.linphone.core.TransportType
  * extendedAudioDevices, call.outputAudioDevice/inputAudioDevice.
  *
  * TODO(device-proof): registration, incoming ring screen-off, mid-call
- * Bluetooth switch by name, SRTP negotiation — all need owner's phone.
+ * Bluetooth switch by name, SRTP negotiation, all need owner's phone.
  * ONLINE is reported ONLY from the SDK Ok callback, never assumed.
  */
 class LinphoneSipEngine(private val context: Context) : SipEngine {
@@ -101,7 +101,7 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
 
     /** Slow-network quality: adaptive rate (advanced), Opus FEC+DTX+cap,
      *  adaptive jitter buffer, EC/NS on, AGC on (SDK marks experimental),
-     *  flexible FEC on. G.729 enabled only if SDK actually ships codec —
+     *  flexible FEC on. G.729 enabled only if SDK actually ships codec
      *  Maven AAR lists payload but may lack codec; enable is harmless and
      *  negotiation falls back. Provider support decides final codec. */
     private fun applyQuality(c: Core) {
@@ -224,11 +224,11 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         userPickedRoute = false
         val address = Factory.instance()
             .createAddress("sip:$number@${config.domain}") ?: return false
-        // SDK 5.5: createCallParams returns CallParams? — null means no call.
+        // SDK 5.5: createCallParams returns CallParams?, null means no call.
         val params = c.createCallParams(null) ?: return false
         params.account = account
         // TLS accounts: SRTP mandatory. UDP provider: media stays cleartext
-        // and the UI says so in amber — honest, never silent.
+        // and the UI says so in amber, honest, never silent.
         params.mediaEncryption =
             if (config.transport.lowercase() == "tls") MediaEncryption.SRTP
             else MediaEncryption.None
@@ -329,6 +329,13 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     }
 
     override fun audioRoutes(): List<AudioRoute> {
+        // Listing routes also auto-routes a headset that connected
+        // mid-call (P0), unless the user already picked a route.
+        autoRouteBluetooth()
+        return listRoutes()
+    }
+
+    private fun listRoutes(): List<AudioRoute> {
         val c = core ?: return emptyList()
         val current = c.currentCall?.outputAudioDevice
         return c.extendedAudioDevices
@@ -373,7 +380,8 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     /** P0: auto-route to a connected Bluetooth headset unless user picked. */
     private fun autoRouteBluetooth() {
         if (userPickedRoute) return
-        val bt = audioRoutes().firstOrNull { it.kind == AudioRouteKind.BLUETOOTH }
+        if (core?.currentCall == null) return
+        val bt = listRoutes().firstOrNull { it.kind == AudioRouteKind.BLUETOOTH }
         if (bt != null && !bt.isCurrent) applyRoute(bt.id)
     }
 

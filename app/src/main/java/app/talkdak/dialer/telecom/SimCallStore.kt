@@ -4,7 +4,7 @@ import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
 
-/** Pure mapping of Telecom call states — unit-tested without Android. */
+/** Pure mapping of Telecom call states, unit-tested without Android. */
 object SimCallLogic {
     enum class Phase { CONNECTING, DIALING, RINGING, ACTIVE, HOLDING, DISCONNECTED, OTHER }
     fun phase(state: Int): Phase = when (state) {

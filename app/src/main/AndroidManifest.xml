@@ -90,6 +90,7 @@
             android:turnScreenOn="true"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <receiver android:name=".core.CallbackReceiver" android:exported="false" />
         <!-- Linphone Core foreground service: keeps Core alive during calls -->
         <service
             android:name="org.linphone.core.tools.service.CoreService"

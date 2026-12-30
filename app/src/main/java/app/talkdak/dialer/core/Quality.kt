@@ -46,7 +46,7 @@ object Quality {
         NetworkKind.WIFI -> "Wi-Fi"; NetworkKind.ETHERNET -> "Ethernet"
         NetworkKind.CELL_5G -> "5G"; NetworkKind.CELL_4G -> "4G"
         NetworkKind.CELL_3G -> "3G (slow)"; NetworkKind.CELL_2G -> "2G (very slow)"
-        NetworkKind.OFFLINE -> "No internet"; NetworkKind.UNKNOWN -> "Network"
+        NetworkKind.OFFLINE -> "No internet"; NetworkKind.UNKNOWN -> "Mobile data"
     }
 
     enum class Rating { EXCELLENT, GOOD, WEAK, UNKNOWN }

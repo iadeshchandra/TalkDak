@@ -84,7 +84,7 @@ object ProvisioningParser {
             transport = params["transport"]?.lowercase()
                 ?.takeIf { it in setOf("udp", "tcp", "tls") },
             rechargeUrl = params["recharge"]?.takeIf {
-                it.startsWith("https://") || it.startsWith("http://")
+                it.startsWith("https://")
             },
         )
     }

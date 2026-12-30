@@ -35,3 +35,18 @@ Notes:
 - If UDP-only is confirmed, the preset ships with the explicit
   unencrypted-signalling warning; TalkDak never silently downgrades, and
   TLS availability gets asked of the provider directly.
+
+## India (2026-12-30)
+
+- **BSNL Wings — candidate.** Official BSNL NGN portal config help: SIP
+  domain/proxy are telecom-circle specific (e.g. `ktk.voip.ims.bsnl.in`,
+  proxy `ktk.voip.ims.bsnl.in:80`), username is the +91 Wings number, exact
+  values shown only after activation. No single server is preset; manual
+  entry from the portal. Source: https://ngn.bsnl.co.in/index.php?r=site/confighelp
+- **Listed (settings unverified, manual setup):** Tata Tele Smartflo, Airtel
+  Business SIP, Jio Business SIP, Vi Business, Exotel, Knowlarity, Ozonetel,
+  MyOperator, TeleCMI/PIOPIY. Business/cloud trunks issue settings per
+  account; TalkDak never guesses them.
+- India note: consumer internet telephony is narrow (BSNL Wings is the main
+  retail SIP offer); most other SIP is business trunking. Copy must never
+  market bypass/grey routes.

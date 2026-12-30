@@ -9,7 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
-// docs/DESIGN.md tokens — emerald means go/live, amber honesty, red end-call.
+// docs/DESIGN.md tokens, emerald means go/live, amber honesty, red end-call.
 // Dark is the flagship look; light mirrors tokens on warm paper. Palette
 // reads are snapshot-backed so every screen recolours on toggle.
 var talkDakLight by mutableStateOf(false)

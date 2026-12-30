@@ -8,7 +8,7 @@ import android.telecom.InCallService
 /** Full InCallService so TalkDak can hold ROLE_DIALER (Android requires
  *  ACTION_DIAL + InCallService UI for targetSdk >= 33). Telecom binds this
  *  only when user chose TalkDak as default phone app. Emergency calls are
- *  always handled by the preloaded dialer per platform law — we never
+ *  always handled by the preloaded dialer per platform law, we never
  *  intercept, delay, or reroute them. No ringtone metadata: system rings. */
 class TalkDakInCallService : InCallService() {
 

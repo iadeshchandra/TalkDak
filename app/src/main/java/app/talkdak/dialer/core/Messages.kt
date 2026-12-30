@@ -26,7 +26,7 @@ object PlainMessages {
     }
 
     fun registrationOnline(providerName: String): String =
-        "Online — $providerName is ready to call. / অনলাইন — $providerName কল করার জন্য প্রস্তুত।"
+        "Online, $providerName is ready to call. / অনলাইন, $providerName কল করার জন্য প্রস্তুত।"
 
     fun registering(providerName: String): String =
         "Connecting to $providerName… / $providerName-এ সংযোগ হচ্ছে…"
@@ -51,7 +51,7 @@ object PlainMessages {
     fun encryptionLabel(encrypted: Boolean?, cleartextTransport: Boolean): String = when {
         encrypted == true -> "Encrypted call (SRTP) / এনক্রিপ্ট করা কল"
         encrypted == false && cleartextTransport ->
-            "Not encrypted — provider uses UDP / এনক্রিপ্ট নয় — প্রোভাইডার UDP ব্যবহার করে"
+            "Not encrypted, provider uses UDP / এনক্রিপ্ট নয়, প্রোভাইডার UDP ব্যবহার করে"
         encrypted == false -> "Not encrypted / এনক্রিপ্ট নয়"
         else -> "Encryption: checking… / এনক্রিপশন: যাচাই হচ্ছে…"
     }

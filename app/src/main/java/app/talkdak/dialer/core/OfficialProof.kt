@@ -12,6 +12,16 @@ import java.security.MessageDigest
 object OfficialProof {
     const val OFFICIAL_REPO = "https://github.com/iadeshchandra/TalkDak"
 
+    /** SHA-256 of the pinned PUBLIC debug key (debug.keystore.b64).
+     *  A build signed with it is a test build, never an official
+     *  release, and About says so instead of implying proof. */
+    const val DEBUG_SHA256 =
+        "6D:73:F0:7B:ED:B0:42:78:68:88:0B:60:C6:59:D1:A1:" +
+        "78:03:B0:C4:97:7F:2F:F1:57:ED:27:F9:D5:62:C1:CE"
+
+    fun isDebugSigned(context: Context): Boolean =
+        signingSha256(context) == DEBUG_SHA256
+
     fun signingSha256(context: Context): String? = runCatching {
         val pm = context.packageManager
         val certs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** TD + handset mark drawn in Compose — no image dependency, crisp any size. */
+/** TD + handset mark drawn in Compose, no image dependency, crisp any size. */
 @Composable
 fun TDMark(size: Dp = 96.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size).semantics { contentDescription = "TalkDak logo" }) {
@@ -78,7 +78,7 @@ fun TDMark(size: Dp = 96.dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** Pulsing live dot — ONLINE only, never decoration on unknown state. */
+/** Pulsing live dot, ONLINE only, never decoration on unknown state. */
 @Composable
 fun PulseDot(color: Color = Emerald400, size: Dp = 10.dp) {
     val t = rememberInfiniteTransition(label = "pulse")
@@ -159,7 +159,7 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
 @Composable
 fun rememberPressSource() = remember { MutableInteractionSource() }
 
-/** Simple drawn nav glyphs — no emoji, no icon dependency. */
+/** Simple drawn nav glyphs, no emoji, no icon dependency. */
 @Composable
 fun NavGlyph(kind: Int, selected: Boolean) {
     val c = if (selected) Emerald400 else Ink400

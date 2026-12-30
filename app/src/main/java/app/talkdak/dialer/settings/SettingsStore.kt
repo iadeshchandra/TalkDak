@@ -8,7 +8,7 @@ import app.talkdak.dialer.core.QualityMode
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Language (en default — English first, Bangla second; owner 2026-12-24),
+/** Language (en default, English first, Bangla second; owner 2026-12-24),
  *  elder mode, default route, per-contact routes. */
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext
@@ -47,7 +47,7 @@ class SettingsStore(context: Context) {
         get() = QualityMode.fromStorage(prefs.getString("quality_mode", "AUTO"))
         set(v) { prefs.edit().putString("quality_mode", v.name).apply() }
 
-    /** Call recording master switch — OFF by default, consent per call. */
+    /** Call recording master switch, OFF by default, consent per call. */
     var recordingEnabled: Boolean
         get() = prefs.getBoolean("recording_enabled", false)
         set(v) { prefs.edit().putBoolean("recording_enabled", v).apply() }

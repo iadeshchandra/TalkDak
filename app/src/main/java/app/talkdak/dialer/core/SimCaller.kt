@@ -50,7 +50,7 @@ object SimCaller {
         ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Returns false if permission missing — caller requests it, never fakes. */
+    /** Returns false if permission missing, caller requests it, never fakes. */
     fun callViaSim(context: Context, number: String, simIndex: Int): Boolean {
         if (EmergencyNumbers.isEmergency(number)) return dialEmergency(context, number)
         if (!hasCallPhone(context)) return false

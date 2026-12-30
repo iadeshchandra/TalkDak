@@ -29,12 +29,14 @@ import app.talkdak.dialer.contacts.ContactEntry
 import app.talkdak.dialer.contacts.ContactsRepository
 import app.talkdak.dialer.core.*
 import app.talkdak.dialer.settings.L
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ScreenHeader(title: String, onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()) {
-        TextButton(onClick = onBack) { Text("← Back") }
+        TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← Back") }
         Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink50,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f))
@@ -64,9 +66,12 @@ fun ContactsScreen(
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
-        if (ok) contacts = ContactsRepository.load(context)
     }
-    LaunchedEffect(granted) { if (granted) contacts = ContactsRepository.load(context) }
+    LaunchedEffect(granted) {
+        if (granted) contacts = withContext(Dispatchers.IO) {
+            ContactsRepository.load(context)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         ScreenHeader(L.t(lang, "যোগাযোগ", "Contacts"), onBack)
@@ -134,7 +139,7 @@ fun ContactsScreen(
                             }
                             TextButton(onClick = {
                                 onToggleFavourite(Favourite(contact.name, contact.number))
-                            }) {
+                            }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(if (Parity.isFavourite(favourites, contact.number)) "★" else "☆",
                                     color = Amber400, fontSize = 22.sp)
                             }
@@ -153,8 +158,8 @@ fun ContactsScreen(
             text = {
                 Column {
                     if (EmergencyNumbers.isEmergency(contact.number)) {
-                        Text(L.t(lang, "জরুরি নম্বর — সবসময় SIM দিয়ে যাবে।",
-                            "Emergency number — always goes via SIM."), color = Amber400)
+                        Text(L.t(lang, "জরুরি নম্বর, সবসময় SIM দিয়ে যাবে।",
+                            "Emergency number, always goes via SIM."), color = Amber400)
                     }
                     RouteButtons(lang, accounts) { route ->
                         chooserFor = null; onCall(contact.number, route)
@@ -163,7 +168,7 @@ fun ContactsScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { chooserFor = null }) {
+                TextButton(onClick = { chooserFor = null }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(L.t(lang, "বাতিল", "Cancel"))
                 }
             },
@@ -182,7 +187,7 @@ fun RouteButtons(lang: String, accounts: List<SipAccountConfig>, onPick: (CallRo
         }
         accounts.forEach { account ->
             Button(onClick = { onPick(CallRoute.Sip(account.id)) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600, contentColor = Ink50)) {
                 Text("SIP · ${account.identityLabel}")
             }
@@ -193,7 +198,7 @@ fun RouteButtons(lang: String, accounts: List<SipAccountConfig>, onPick: (CallRo
     }
 }
 
-/** Diagnostics: why didn't it ring — registration, network, battery, BT. */
+/** Diagnostics: why didn't it ring, registration, network, battery, BT. */
 @Composable
 fun DiagnosticsScreen(
     lang: String,
@@ -245,13 +250,13 @@ fun DiagnosticsScreen(
                 }
             }
             item {
-                DiagCard(L.t(lang, "ব্যাটারি — কল না বাজার প্রধান কারণ", "Battery — top reason calls don't ring")) {
+                DiagCard(L.t(lang, "ব্যাটারি, কল না বাজার প্রধান কারণ", "Battery, top reason calls don't ring")) {
                     Text(if (batteryOk)
                         L.t(lang, "✓ TalkDak ব্যাটারি সীমা থেকে মুক্ত। ইনকামিং কল বাজা উচিত।",
                             "✓ TalkDak is exempt from battery limits. Incoming should ring.")
                     else L.t(lang,
-                        "⚠ ব্যাটারি অপ্টিমাইজেশন চালু — স্ক্রিন বন্ধ থাকলে কল নাও বাজতে পারে।",
-                        "⚠ Battery optimisation is on — calls may not ring with screen off."),
+                        "⚠ ব্যাটারি অপ্টিমাইজেশন চালু, স্ক্রিন বন্ধ থাকলে কল নাও বাজতে পারে।",
+                        "⚠ Battery optimisation is on, calls may not ring with screen off."),
                         color = if (batteryOk) Emerald400 else Amber400)
                     Text(oemGuidance(lang, oem), color = Ink400)
                     if (!batteryOk) {
@@ -277,7 +282,7 @@ fun DiagnosticsScreen(
                     } else if (btDevices.isEmpty()) Text(L.t(lang,
                         "কোনো ব্লুটুথ ডিভাইস দেখা যাচ্ছে না। হেডসেট জোড়া (pair) করা আছে তো?",
                         "No Bluetooth devices seen. Is the headset paired?"), color = Amber400)
-                    btDevices.forEach { Text("🎧 $it", color = Ink50) }
+                    btDevices.forEach { Text("Bluetooth: $it", color = Ink50) }
                 }
             }
             item {

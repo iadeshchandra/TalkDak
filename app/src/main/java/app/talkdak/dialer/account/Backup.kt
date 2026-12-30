@@ -14,8 +14,8 @@ import javax.crypto.spec.SecretKeySpec
 /** Encrypted backup: PBKDF2-HMAC-SHA256 -> AES-256-GCM.
  *  Format: TALKDak2.<b64 salt>.<b64 iv>.<b64 ciphertext> (600k iterations,
  *  OWASP 2023). Legacy TALKDak1 (150k) still decrypts; new backups are v2.
- *  Plaintext inside the envelope is JSON with account passwords — that is
- *  the point of a backup — so the envelope password is the only key and
+ *  Plaintext inside the envelope is JSON with account passwords, that is
+ *  the point of a backup, so the envelope password is the only key and
  *  the UI says so plainly. Pure JVM crypto: unit-tested roundtrip. */
 object BackupCrypto {
     private const val PREFIX = "TALKDak2"
@@ -44,7 +44,7 @@ object BackupCrypto {
             enc.encodeToString(ct)).joinToString(".")
     }
 
-    /** null on wrong password / corrupt file — never partial data. */
+    /** null on wrong password / corrupt file, never partial data. */
     fun decrypt(envelope: String, password: String): String? = runCatching {
         val parts = envelope.trim().split(".")
         require(parts.size == 4 && (parts[0] == PREFIX || parts[0] == LEGACY_PREFIX))
@@ -102,7 +102,7 @@ object BackupJson {
                 port = if (o.isNull("port")) null else o.optInt("port").takeIf { it > 0 },
                 transport = o.optString("transport", "udp"),
                 rechargeUrl = if (o.isNull("recharge_url")) null
-                    else o.optString("recharge_url").takeIf { it.isNotBlank() },
+                    else o.optString("recharge_url").takeIf { it.startsWith("https://") },
             )
         }.filter { it.id.isNotBlank() && it.username.isNotBlank() }
         val rm = root.optJSONObject("route_memory")

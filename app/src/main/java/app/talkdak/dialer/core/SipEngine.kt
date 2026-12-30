@@ -67,7 +67,7 @@ interface SipEngine {
     fun setListener(listener: SipEngineListener?)
     fun start()
     fun stop()
-    /** Register one account. ONLINE only from the SDK callback — never faked. */
+    /** Register one account. ONLINE only from the SDK callback, never faked. */
     fun connectAccount(config: SipAccountConfig)
     fun disconnectAccount(accountId: String)
     fun call(accountId: String, number: String): Boolean

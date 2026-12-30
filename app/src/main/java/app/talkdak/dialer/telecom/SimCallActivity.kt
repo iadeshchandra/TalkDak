@@ -110,7 +110,7 @@ private fun SimCallScreen(onDone: () -> Unit) {
                 Button(onClick = { showRoutes = true }, shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Ink50),
                     modifier = Modifier.fillMaxWidth().height(64.dp)) {
-                    Text("🎧  ${SimCallLogic.routeLabel(s.audioRoute)}  ▾", fontSize = 18.sp,
+                    Text("Audio: ${SimCallLogic.routeLabel(s.audioRoute)}  ▾", fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(14.dp))
@@ -193,6 +193,6 @@ private fun SimCallScreen(onDone: () -> Unit) {
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { showRoutes = false }) { Text("Close / বন্ধ") } })
+            dismissButton = { TextButton(onClick = { showRoutes = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close / বন্ধ") } })
     }
 }

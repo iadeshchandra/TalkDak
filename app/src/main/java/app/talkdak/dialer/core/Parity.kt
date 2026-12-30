@@ -1,6 +1,6 @@
 package app.talkdak.dialer.core
 
-/** Whole-app parity helpers — pure logic, unit-tested. Local only:
+/** Whole-app parity helpers, pure logic, unit-tested. Local only:
  *  favourites, speed dial, block list and DND never leave the phone. */
 
 data class Favourite(val name: String, val number: String)

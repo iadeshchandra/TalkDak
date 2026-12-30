@@ -1,5 +1,7 @@
 package app.talkdak.dialer
 
+import app.talkdak.dialer.core.CallbackReminder
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -200,7 +202,6 @@ private fun TalkDakApp(
     // at launch). Each is asked only when its feature is first used, and
     // denial never blocks the rest of the app.
     var pendingCall by remember { mutableStateOf<Pair<String, CallRoute>?>(null) }
-    var pendingAdd by remember { mutableStateOf(false) }
     var pendingAnswer by remember { mutableStateOf(false) }
     // placeCall is declared below; the mic callback reaches it via this
     // holder (Kotlin local functions cannot be forward-referenced).
@@ -211,16 +212,8 @@ private fun TalkDakApp(
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) notice = L.t(lang,
-            "নোটিফিকেশন বন্ধ — স্ক্রিন বন্ধ থাকলে ইনকামিং কল নাও বাজতে পারে।",
-            "Notifications off — incoming calls may not ring with screen off.")
-        if (pendingAdd) { pendingAdd = false; screen = Screen.COUNTRIES }
-    }
-    fun askNotificationsThenAdd() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            !hasPerm(Manifest.permission.POST_NOTIFICATIONS)) {
-            pendingAdd = true
-            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else { pendingAdd = false; screen = Screen.COUNTRIES }
+            "নোটিফিকেশন বন্ধ, স্ক্রিন বন্ধ থাকলে ইনকামিং কল নাও বাজতে পারে।",
+            "Notifications off, incoming calls may not ring with screen off.")
     }
     val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
@@ -228,13 +221,11 @@ private fun TalkDakApp(
         when {
             granted && pendingAnswer -> { pendingAnswer = false; engine.answer() }
             granted && call != null -> placeCallRef?.invoke(call.first, call.second)
-            granted && pendingAdd -> askNotificationsThenAdd()
             else -> {
                 pendingAnswer = false
                 notice = L.t(lang,
                     "মাইক্রোফোনের অনুমতি ছাড়া SIP কলে কথা শোনা যাবে না।",
                     "Without microphone permission, SIP calls have no voice.")
-                if (pendingAdd) askNotificationsThenAdd()
             }
         }
     }
@@ -246,11 +237,10 @@ private fun TalkDakApp(
             "Without Bluetooth permission, headset names stay hidden.")
     }
     fun startAddAccount() {
-        // Mic first, notifications second — one dialog at a time.
-        if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
-            pendingAdd = true
-            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        } else askNotificationsThenAdd()
+        // No permission here: adding an account needs none. Mic is asked
+        // at first SIP call/answer, notifications after the account is
+        // saved (incoming-ring moment), Bluetooth at the route picker.
+        screen = Screen.COUNTRIES
     }
     fun ensureBluetooth() {
         if (Build.VERSION.SDK_INT >= 31 &&
@@ -281,6 +271,13 @@ private fun TalkDakApp(
                 }
             }
             is CallRoute.Sip -> {
+                networkKind = NetworkQuality.detect(context)
+                if (networkKind == NetworkKind.OFFLINE) {
+                    notice = L.t(lang,
+                        "ইন্টারনেট নেই, SIP কল হবে না। SIM কল চলবে।",
+                        "No internet, so SIP cannot call. SIM calling still works.")
+                    return
+                }
                 if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
                     pendingCall = number to route
                     notice = L.t(lang, "কলের জন্য মাইক্রোফোনের অনুমতি দিন।",
@@ -288,14 +285,13 @@ private fun TalkDakApp(
                     micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     return
                 }
-                networkKind = NetworkQuality.detect(context)
                 engine.setQualityMode(qualityMode, networkKind)
                 if (Quality.isSlow(networkKind) &&
                     qualityMode != QualityMode.DATA_SAVER &&
                     qualityMode != QualityMode.AUTO) {
                     notice = L.t(lang,
-                        "নেটওয়ার্ক ধীর (${Quality.networkLabel(networkKind)}) — সেটিংসে Data-saver মোড ভালো হবে। কল চলছে…",
-                        "Slow network (${Quality.networkLabel(networkKind)}) — Data-saver mode in Settings will help. Calling…")
+                        "নেটওয়ার্ক ধীর (${Quality.networkLabel(networkKind)}), সেটিংসে Data-saver মোড ভালো হবে। কল চলছে…",
+                        "Slow network (${Quality.networkLabel(networkKind)}), Data-saver mode in Settings will help. Calling…")
                 }
                 if (!engine.call(route.accountId, normalised)) {
                     notice = L.t(lang, "SIP কল শুরু করা যায়নি। অ্যাকাউন্ট অনলাইন আছে তো?",
@@ -366,15 +362,21 @@ private fun TalkDakApp(
                 }
             }
         })
+        logEntries.filter { it.callbackAtMs > System.currentTimeMillis() }
+            .forEach { CallbackReminder.schedule(
+                context, it.remoteNumber, it.atMs, it.callbackAtMs) }
         engine.setCallWaiting(settings.callWaiting)
         engine.setQualityMode(settings.qualityMode, NetworkQuality.detect(context))
         accounts.forEach { engine.connectAccount(it) }
         onDispose { engine.setListener(null) }
     }
 
+    // Network hint must not go stale while the app sits open.
+    LaunchedEffect(screen) { networkKind = NetworkQuality.detect(context) }
     val baseDensity = LocalDensity.current
     val density = remember(elder, baseDensity) {
-        Density(baseDensity.density, baseDensity.fontScale * if (elder) 1.3f else 1f)
+        Density(baseDensity.density,
+            (baseDensity.fontScale * if (elder) 1.3f else 1f).coerceAtMost(1.75f))
     }
     CompositionLocalProvider(LocalDensity provides density) {
     TalkDakTheme(light) {
@@ -397,6 +399,7 @@ private fun TalkDakApp(
                     .firstOrNull { it.id == callState.accountId }?.isCleartext == true,
                 routes = routes,
                 onRefreshRoutes = { ensureBluetooth(); routes = engine.audioRoutes() },
+                onPollRoutes = { routes = engine.audioRoutes() },
                 onPickRoute = { engine.setAudioRoute(it); routes = engine.audioRoutes() },
                 onMute = { engine.setMuted(it) },
                 onHold = { engine.setHeld(it) },
@@ -432,7 +435,7 @@ private fun TalkDakApp(
                     voicemailCount = selected?.let { voicemailCounts[it.id] } ?: 0,
                     speedDial = settings.speedDial(),
                     networkHint = Quality.networkLabel(networkKind) +
-                        if (Quality.isSlow(networkKind)) " — slow, Data-saver helps" else "",
+                        if (Quality.isSlow(networkKind)) ", slow, Data-saver helps" else "",
                     onAccounts = { screen = Screen.ACCOUNTS },
                     onCall = { number, route -> placeCall(number, route) },
                 )
@@ -482,11 +485,30 @@ private fun TalkDakApp(
                     onBack = { screen = Screen.DIALPAD },
                 )
                 Screen.CALLLOG -> CallLogScreen(
-                    entries = logEntries,
+                    lang = lang, entries = logEntries,
                     onBack = { screen = Screen.DIALPAD },
                     onCallBack = { number ->
                         val fallback = selected?.let { CallRoute.Sip(it.id) } ?: CallRoute.Sim1
                         placeCall(number, RouteMemory.effective(routeMemory, number, fallback))
+                    },
+                    onUpdateEntry = { entry ->
+                        callLogStore.update(entry)
+                        if (entry.callbackAtMs > System.currentTimeMillis()) {
+                            val willShow = CallbackReminder.schedule(
+                                context, entry.remoteNumber, entry.atMs, entry.callbackAtMs)
+                            if (!willShow) {
+                                notice = L.t(lang,
+                                    "রিমাইন্ডার রাখা হয়েছে, তবে নোটিফিকেশন বন্ধ থাকলে দেখা যাবে না।",
+                                    "Reminder saved, but it cannot show while notifications are off.")
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    !hasPerm(Manifest.permission.POST_NOTIFICATIONS)) {
+                                    notifLauncher.launch(
+                                        Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                        } else CallbackReminder.cancel(
+                            context, entry.remoteNumber, entry.atMs)
+                        logEntries = callLogStore.load()
                     },
                 )
                 Screen.CONTACTS -> ContactsScreen(
@@ -600,7 +622,7 @@ private fun TalkDakApp(
                                 Screen.CALLLOG -> 2; Screen.ACCOUNTS -> 3
                                 else -> 4
                             }, screen == target) },
-                            label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) },
+                            label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 12.sp) },
                         )
                     }
                 }
@@ -650,12 +672,13 @@ private fun SettingsScreen(
         val envelope = pendingEnvelope
         if (uri != null && envelope != null) {
             val ok = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use {
-                    it.write(envelope.toByteArray(Charsets.UTF_8))
-                }; true
+                val stream = context.contentResolver.openOutputStream(uri)
+                    ?: return@runCatching false
+                stream.use { it.write(envelope.toByteArray(Charsets.UTF_8)) }
+                true
             }.getOrDefault(false)
-            backupNotice = if (ok) L.t(lang, "ব্যাকআপ সংরক্ষিত। পাসওয়ার্ড মনে রাখুন — ছাড়া খুলবে না।",
-                "Backup saved. Remember the password — it cannot open without it.")
+            backupNotice = if (ok) L.t(lang, "ব্যাকআপ সংরক্ষিত। পাসওয়ার্ড মনে রাখুন, ছাড়া খুলবে না।",
+                "Backup saved. Remember the password, it cannot open without it.")
             else L.t(lang, "ব্যাকআপ সংরক্ষণ ব্যর্থ।", "Backup save failed.")
         }
         pendingEnvelope = null
@@ -680,9 +703,9 @@ private fun SettingsScreen(
                 SectionHeader(L.t(lang, "ভাষা", "Language"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = lang == "en", onClick = { onLanguage("en") },
-                        label = { Text("English") })
+                        label = { Text("English") }, modifier = Modifier.heightIn(min = 48.dp))
                     FilterChip(selected = lang == "bn", onClick = { onLanguage("bn") },
-                        label = { Text("বাংলা") })
+                        label = { Text("বাংলা") }, modifier = Modifier.heightIn(min = 48.dp))
                 }
                 Spacer(Modifier.height(14.dp))
                 SectionHeader(L.t(lang, "ডিফল্ট কল রুট", "Default calling route"))
@@ -694,7 +717,7 @@ private fun SettingsScreen(
                         "sim1" to "SIM1", "sim2" to "SIM2", "sip" to "SIP").forEach { (v, label) ->
                         FilterChip(selected = routeChoice == v,
                             onClick = { routeChoice = v; onDefaultRoute(v) },
-                            label = { Text(label) })
+                            label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp))
                     }
                 }
             }
@@ -732,7 +755,7 @@ private fun SettingsScreen(
                         QualityMode.DATA_SAVER to "Data-saver").forEach { (mode, label) ->
                         FilterChip(selected = qualityMode == mode,
                             onClick = { onQualityMode(mode) },
-                            label = { Text(label) })
+                            label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp))
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -762,7 +785,7 @@ private fun SettingsScreen(
                 blocked.forEach { num ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(num, color = Ink50, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { onBlocked(blocked - num) }) {
+                        TextButton(onClick = { onBlocked(blocked - num) }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text(L.t(lang, "খুলুন", "Unblock"))
                         }
                     }
@@ -816,7 +839,7 @@ private fun SettingsScreen(
             item {
                 Button(onClick = onDiagnostics, modifier = Modifier.fillMaxWidth().height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
-                    Text(L.t(lang, "সমস্যা নির্ণয় — কল কেন বাজল না?", "Diagnostics — why didn't it ring?"))
+                    Text(L.t(lang, "সমস্যা নির্ণয়, কল কেন বাজল না?", "Diagnostics, why didn't it ring?"))
                 }
             }
             item {
@@ -826,8 +849,8 @@ private fun SettingsScreen(
                     "Accounts and passwords are encrypted with your password. We store nothing."),
                     color = Ink400)
                 OutlinedTextField(backupPassword, { backupPassword = it },
-                    label = { Text(L.t(lang, "ব্যাকআপ পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)",
-                        "Backup password (min 6 chars)")) },
+                    label = { Text(L.t(lang, "ব্যাকআপ পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)",
+                        "Backup password (min 8 chars)")) },
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -842,7 +865,7 @@ private fun SettingsScreen(
                             }
                             context.startActivity(Intent.createChooser(share, "TalkDak backup"))
                         }.onFailure {
-                            backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন।",
+                            backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৮ অক্ষর দিন।",
                                 "Use a password of at least 8 characters.")
                         }
                     }, enabled = backupPassword.length >= 8, modifier = Modifier.weight(1f)) {
@@ -855,7 +878,7 @@ private fun SettingsScreen(
                             pendingEnvelope = envelope
                             createDoc.launch("talkdak-backup.txt")
                         }.onFailure {
-                            backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষর দিন।",
+                            backupNotice = L.t(lang, "পাসওয়ার্ড কমপক্ষে ৮ অক্ষর দিন।",
                                 "Use a password of at least 8 characters.")
                         }
                     }, enabled = backupPassword.length >= 8, modifier = Modifier.weight(1f)) {
@@ -870,21 +893,27 @@ private fun SettingsScreen(
             }
             item {
                 SectionHeader(L.t(lang, "সম্পর্কে", "About"))
-                Text("TalkDak টকডাক — " + L.t(lang,
-                    "সবার জন্য ফ্রি, ওপেন-সোর্স SIP ডায়ালার। কোনো বিজ্ঞাপন নেই, পেওয়াল নেই। আপনার পাসওয়ার্ড কখনো আমাদের সার্ভারে যায় না — সার্ভারই নেই।",
-                    "free, open-source SIP dialer for every provider. No ads, no paywall. Your password never reaches our server — there is no server."),
+                Text("TalkDak টকডাক, " + L.t(lang,
+                    "সবার জন্য ফ্রি, ওপেন-সোর্স SIP ডায়ালার। কোনো বিজ্ঞাপন নেই, পেওয়াল নেই। আপনার পাসওয়ার্ড কখনো আমাদের সার্ভারে যায় না, সার্ভারই নেই।",
+                    "free, open-source SIP dialer for every provider. No ads, no paywall. Your password never reaches our server, there is no server."),
                     color = Ink400)
                 Text(L.t(lang, "লাইসেন্স: AGPL-3.0 · SyncOps Studio-এর তৈরি।",
                     "Licence: AGPL-3.0 · By SyncOps Studio."), color = Ink400)
                 // Anti-clone proof: compare with docs/OFFICIAL.md in the repo.
-                Text(L.t(lang, "অফিসিয়াল বিল্ড যাচাই — প্যাকেজ: ",
-                    "Official-build proof — package: ") + context.packageName, color = Ink400)
+                Text(L.t(lang, "অফিসিয়াল বিল্ড যাচাই, প্যাকেজ: ",
+                    "Official-build proof, package: ") + context.packageName, color = Ink400)
                 Text("SHA-256: " + (app.talkdak.dialer.core.OfficialProof
                     .signingSha256(context) ?: "unknown"), color = Ink400)
+                if (app.talkdak.dialer.core.OfficialProof.isDebugSigned(context)) {
+                    Text(L.t(lang,
+                        "এটি টেস্ট বিল্ড (পাবলিক ডিবাগ কী), অফিসিয়াল রিলিজ নয়।",
+                        "This is a test build (public debug key), not an official release."),
+                        color = Amber400, fontWeight = FontWeight.Bold)
+                }
                 Text(app.talkdak.dialer.core.OfficialProof.OFFICIAL_REPO, color = Emerald400)
                 Text(L.t(lang,
-                    "দান: TalkDak ফ্রি থাকবে সবসময়। দানের লিংক শীঘ্রই — এখনো চালু হয়নি, তাই কোনো ভুয়া বোতাম নেই।",
-                    "Donations: TalkDak stays free forever. Donation link coming — not live yet, so no fake button."),
+                    "TalkDak চিরকাল ফ্রি, শুধু দানে চলে। কোনো বিজ্ঞাপন নেই, পেওয়াল নেই।",
+                    "TalkDak is free forever, donations only. No ads, no paywall."),
                     color = Ink400)
             }
         }
@@ -959,8 +988,8 @@ private fun ImportScreen(
                 Text(L.t(lang, "সেটআপ কোড বসান (QR থেকে কপি করা)", "Paste setup code (copied from QR)"),
                     fontWeight = FontWeight.Bold, color = Ink50)
                 Text(L.t(lang,
-                    "কোডে পাসওয়ার্ড থাকে না — লগইন পর্দায় নিজে দেবেন। QR স্ক্যান করুন বা কোড বসান।",
-                    "Codes never carry your password — you type it at login. Scan the QR or paste the code."),
+                    "কোডে পাসওয়ার্ড থাকে না, লগইন পর্দায় নিজে দেবেন। QR স্ক্যান করুন বা কোড বসান।",
+                    "Codes never carry your password, you type it at login. Scan the QR or paste the code."),
                     color = Ink400)
                 Button(onClick = { scanning = true },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -1018,9 +1047,9 @@ private fun WelcomeScreen(lang: String, onLanguage: (String) -> Unit,
         verticalArrangement = Arrangement.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = lang == "en", onClick = { onLanguage("en") },
-                label = { Text("English") })
+                label = { Text("English") }, modifier = Modifier.heightIn(min = 48.dp))
             FilterChip(selected = lang == "bn", onClick = { onLanguage("bn") },
-                label = { Text("বাংলা") })
+                label = { Text("বাংলা") }, modifier = Modifier.heightIn(min = 48.dp))
         }
         Spacer(Modifier.height(18.dp))
         TDMark(120.dp)
@@ -1034,15 +1063,15 @@ private fun WelcomeScreen(lang: String, onLanguage: (String) -> Unit,
         Text("আপনার কল, আপনার প্রোভাইডার, আপনার ফোন।",
             color = Ink400, fontSize = 14.sp, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 2.dp))
-        Text(L.t(lang, "SIM-এর পাশে সব IP-কল অ্যাকাউন্ট — এক ডায়ালারে।",
-                "Every IP-call account beside your SIM — one dialer."),
+        Text(L.t(lang, "SIM-এর পাশে সব IP-কল অ্যাকাউন্ট, এক ডায়ালারে।",
+                "Every IP-call account beside your SIM, one dialer."),
             color = Ink400, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(22.dp))
         listOf(
             "1" to L.t(lang, "দেশ ও প্রোভাইডার বাছুন", "Pick country & provider"),
             "2" to L.t(lang, "নম্বর + পাসওয়ার্ড দিন", "Enter number + password"),
-            "3" to L.t(lang, "কল করুন — ব্লুটুথ হেডসেট নাম ধরে", "Call — Bluetooth headset by name"),
+            "3" to L.t(lang, "কল করুন, ব্লুটুথ হেডসেট নাম ধরে", "Call, Bluetooth headset by name"),
         ).forEach { (n, label) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -1159,7 +1188,7 @@ private fun DialpadScreen(
                     RegistrationState.ONLINE -> StatusPill("Online", Emerald400, pulsing = true)
                     RegistrationState.REGISTERING -> StatusPill("Connecting…", Amber400)
                     RegistrationState.FAILED -> StatusPill("Failed", Red500)
-                    else -> StatusPill("—", Ink400)
+                    else -> StatusPill("Offline", Ink400)
                 }
             }
         }
@@ -1178,12 +1207,12 @@ private fun DialpadScreen(
         }
         FlowRow(Modifier.padding(vertical = if (compact) 4.dp else 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             FilterChip(selected = route == CallRoute.Sim1,
-                onClick = { route = CallRoute.Sim1 }, label = { Text("SIM1") })
+                onClick = { route = CallRoute.Sim1 }, label = { Text("SIM1") }, modifier = Modifier.heightIn(min = 48.dp))
             FilterChip(selected = route == CallRoute.Sim2,
-                onClick = { route = CallRoute.Sim2 }, label = { Text("SIM2") })
+                onClick = { route = CallRoute.Sim2 }, label = { Text("SIM2") }, modifier = Modifier.heightIn(min = 48.dp))
             FilterChip(selected = route is CallRoute.Sip,
                 onClick = { selected?.let { route = CallRoute.Sip(it.id) } },
-                label = { Text("SIP") })
+                label = { Text(selected?.identityLabel ?: "SIP") }, modifier = Modifier.heightIn(min = 48.dp))
         }
         if (accounts.size > 1 && route is CallRoute.Sip) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
@@ -1191,26 +1220,26 @@ private fun DialpadScreen(
                     FilterChip(
                         selected = (route as? CallRoute.Sip)?.accountId == account.id,
                         onClick = { route = CallRoute.Sip(account.id) },
-                        label = { Text(account.identityLabel) })
+                        label = { Text(account.identityLabel) }, modifier = Modifier.heightIn(min = 48.dp))
                 }
             }
         }
         Box(Modifier.fillMaxWidth().height(if (compact) 40.dp else 56.dp), contentAlignment = Alignment.TopCenter) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (emergency) {
-            Text(L.t(lang, "জরুরি নম্বর — SIM দিয়ে যাবে, কখনো SIP নয়।",
-                "Emergency number — goes via SIM, never SIP."),
+            Text(L.t(lang, "জরুরি নম্বর, SIM দিয়ে যাবে, কখনো SIP নয়।",
+                "Emergency number, goes via SIM, never SIP."),
                 color = Amber400, textAlign = TextAlign.Center)
         }
         if (number.isEmpty() && (lastNumber != null || voicemailNumber.isNotBlank())) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (lastNumber != null) FilterChip(selected = false,
                     onClick = { number = lastNumber },
-                    label = { Text(L.t(lang, "আবার কল: ", "Redial: ") + lastNumber) })
+                    label = { Text(L.t(lang, "আবার কল: ", "Redial: ") + lastNumber) }, modifier = Modifier.heightIn(min = 48.dp))
                 if (voicemailNumber.isNotBlank()) FilterChip(selected = false,
                     onClick = { onCall(voicemailNumber, route) },
                     label = { Text(L.t(lang, "ভয়েসমেইল", "Voicemail") +
-                        if (voicemailCount > 0) " ($voicemailCount)" else "") })
+                        if (voicemailCount > 0) " ($voicemailCount)" else "") }, modifier = Modifier.heightIn(min = 48.dp))
             }
         }
         val clipboard = LocalClipboardManager.current
@@ -1218,7 +1247,7 @@ private fun DialpadScreen(
             TextButton(onClick = {
                 clipboard.getText()?.text?.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
                     ?.let { if (it.isNotBlank()) number = it }
-            }) { Text(L.t(lang, "নম্বর বসান (পেস্ট)", "Paste number"), color = Emerald400) }
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(L.t(lang, "নম্বর বসান (পেস্ট)", "Paste number"), color = Emerald400) }
         }
         }
         }
@@ -1329,7 +1358,7 @@ private fun CountryScreen(packs: List<CountryPack>, lang: String,
     onBack: () -> Unit, onManual: () -> Unit, onPick: (CountryPack) -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← " + L.t(lang, "পেছনে", "Back")) }
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← " + L.t(lang, "পেছনে", "Back")) }
             Text(stringResource(R.string.choose_country), fontSize = 22.sp,
                 fontWeight = FontWeight.Bold, color = Ink50, maxLines = 1,
                 softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -1337,7 +1366,7 @@ private fun CountryScreen(packs: List<CountryPack>, lang: String,
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f)) {
-            items(packs) { p ->
+            items(packs.filter { it.providers.isNotEmpty() }) { p ->
                 val empty = p.providers.isEmpty()
                 Button(onClick = { onPick(p) },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1347,8 +1376,8 @@ private fun CountryScreen(packs: List<CountryPack>, lang: String,
                         Text("${p.nameEn} · ${p.nameLocal}", fontSize = 17.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (empty)
-                            L.t(lang, "শীঘ্রই আসছে — এখন ম্যানুয়াল সেটআপ ব্যবহার করুন",
-                                "Coming soon — use manual setup for now")
+                            L.t(lang, "শীঘ্রই আসছে, এখন ম্যানুয়াল সেটআপ ব্যবহার করুন",
+                                "Coming soon, use manual setup for now")
                             else "${p.providers.size} " +
                                 L.t(lang, "প্রোভাইডার", "providers"),
                             color = if (empty) Amber400 else Ink400, fontSize = 13.sp)
@@ -1360,8 +1389,8 @@ private fun CountryScreen(packs: List<CountryPack>, lang: String,
         OutlinedButton(onClick = onManual,
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(16.dp)) {
-            Text(L.t(lang, "ম্যানুয়াল সেটআপ — যেকোনো প্রোভাইডার",
-                "Manual setup — any provider"), fontWeight = FontWeight.Bold)
+            Text(L.t(lang, "ম্যানুয়াল সেটআপ, যেকোনো প্রোভাইডার",
+                "Manual setup, any provider"), fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1376,7 +1405,7 @@ private fun ProviderScreen(
 ) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← " + L.t(lang, "পেছনে", "Back")) }
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← " + L.t(lang, "পেছনে", "Back")) }
             Text(stringResource(R.string.choose_provider), fontSize = 22.sp,
                 fontWeight = FontWeight.Bold, color = Ink50, maxLines = 1,
                 softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -1391,8 +1420,8 @@ private fun ProviderScreen(
             EmptyState(
                 L.t(lang, "এই দেশের প্রোভাইডার শীঘ্রই আসছে",
                     "Providers for this country are coming soon"),
-                L.t(lang, "অপেক্ষা করতে হবে না — ম্যানুয়াল সেটআপে যেকোনো SIP অ্যাকাউন্ট এখনই যোগ করুন।",
-                    "No need to wait — add any SIP account now with manual setup."))
+                L.t(lang, "অপেক্ষা করতে হবে না, ম্যানুয়াল সেটআপে যেকোনো SIP অ্যাকাউন্ট এখনই যোগ করুন।",
+                    "No need to wait, add any SIP account now with manual setup."))
             Button(onClick = onManual, shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald),
                 modifier = Modifier.fillMaxWidth().height(60.dp)) {
@@ -1428,7 +1457,7 @@ private fun ProviderScreen(
 
 /** Verified preset: number+password only. Candidate/listed/manual:
  *  server/port/transport/domain fields prefilled from candidate evidence
- *  and editable — candidate can never one-tap, owner confirms settings. */
+ *  and editable, candidate can never one-tap, owner confirms settings. */
 @Composable
 private fun LoginScreen(
     provider: ProviderPreset?,
@@ -1463,7 +1492,7 @@ private fun LoginScreen(
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back / পেছনে") }
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← Back / পেছনে") }
             Text(
                 if (manualMode) "Manual setup / ম্যানুয়াল সেটআপ"
                 else provider?.let { "${it.nameEn} · ${it.nameLocal}" } ?: "",
@@ -1476,9 +1505,9 @@ private fun LoginScreen(
         if (!oneTap) {
             Text(
                 if (server.isBlank())
-                    "Settings are not confirmed yet — fields below are blank. " +
+                    "Settings are not confirmed yet, fields below are blank. " +
                         "Enter them exactly from your provider app. / " +
-                        "সেটিংস এখনো নিশ্চিত নয় — ঘরগুলো খালি। প্রোভাইডার অ্যাপ থেকে হুবহু বসান।"
+                        "সেটিংস এখনো নিশ্চিত নয়, ঘরগুলো খালি। প্রোভাইডার অ্যাপ থেকে হুবহু বসান।"
                 else
                     "Settings are prefilled from public evidence and editable. " +
                         "Confirm them from your provider app before connecting. / " +
@@ -1489,13 +1518,16 @@ private fun LoginScreen(
         if (transport.lowercase() == "udp") {
             Text(if (server.isBlank())
                 "Transport is UDP by default, which is unencrypted. " +
-                    "Confirm with your provider — if they give TLS, choose TLS below. / " +
+                    "Confirm with your provider, if they give TLS, choose TLS below. / " +
                     "UDP ডিফল্ট, এনক্রিপশন নেই। প্রোভাইডার TLS দিলে নিচে TLS বাছুন।"
                 else stringResource(R.string.unencrypted_warning),
                 color = Amber400, modifier = Modifier.padding(vertical = 6.dp))
         }
         OutlinedTextField(username, { username = it },
             label = { Text(stringResource(R.string.login_number)) },
+            supportingText = if (provider?.usernameFormat != null) {
+                { Text("Format / ফরম্যাট: ${provider.usernameFormat}") }
+            } else null,
             modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(password, { password = it },
@@ -1531,7 +1563,7 @@ private fun LoginScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("udp", "tcp", "tls").forEach { t ->
                     FilterChip(selected = transport == t, onClick = { transport = t },
-                        label = { Text(t.uppercase()) })
+                        label = { Text(t.uppercase()) }, modifier = Modifier.heightIn(min = 48.dp))
                 }
             }
         }
@@ -1542,6 +1574,12 @@ private fun LoginScreen(
             modifier = Modifier.fillMaxWidth())
         Text("Link opens the provider page. TalkDak never holds money. / লিংক প্রোভাইডারের পেজ খুলবে। TalkDak টাকা রাখে না।",
             color = Ink400, fontSize = 13.sp)
+        provider?.helpUrl?.takeIf { it.startsWith("https://") }?.let { help ->
+            val ctx = LocalContext.current
+            TextButton(onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(help))) }
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Provider setup help / প্রোভাইডারের সেটআপ সাহায্য") }
+        }
         Spacer(Modifier.height(16.dp))
         } // scrollable fields end; connect stays visible below
         Button(
@@ -1559,7 +1597,7 @@ private fun LoginScreen(
                     port = if (oneTap) provider?.port else port.toIntOrNull(),
                     transport = if (oneTap) provider?.transport ?: "tls" else transport,
                     rechargeUrl = rechargeUrl.trim().takeIf {
-                        it.startsWith("https://") || it.startsWith("http://") },
+                        it.startsWith("https://") },
                 )
                 savedId = config.id
                 onSaveAndConnect(config)
@@ -1602,7 +1640,7 @@ private fun AccountsScreen(
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back / পেছনে") }
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← Back / পেছনে") }
             Text("SIP accounts / SIP অ্যাকাউন্ট", fontSize = 22.sp,
                 fontWeight = FontWeight.Bold, color = Ink50, maxLines = 1,
                 softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -1613,7 +1651,7 @@ private fun AccountsScreen(
         Spacer(Modifier.height(10.dp))
         if (accounts.isEmpty()) {
             EmptyState("No SIP account yet / এখনো SIP অ্যাকাউন্ট নেই",
-                "Add your provider account — number + password. It sits beside SIM1/SIM2, always visible. / প্রোভাইডার অ্যাকাউন্ট যোগ করুন — নম্বর + পাসওয়ার্ড।")
+                "Add your provider account, number + password. It sits beside SIM1/SIM2, always visible. / প্রোভাইডার অ্যাকাউন্ট যোগ করুন, নম্বর + পাসওয়ার্ড।")
             Button(onClick = onAdd, shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald400, contentColor = OnEmerald),
                 modifier = Modifier.fillMaxWidth().height(64.dp)) {
@@ -1642,7 +1680,7 @@ private fun AccountsScreen(
                                 RegistrationState.ONLINE -> StatusPill("Online", Emerald400, pulsing = true)
                                 RegistrationState.REGISTERING -> StatusPill("Connecting…", Amber400)
                                 RegistrationState.FAILED -> StatusPill("Failed", Red500)
-                                else -> StatusPill("—", Ink400)
+                                else -> StatusPill("Offline", Ink400)
                             }
                         }
                         if (active) Text("✓ Active / সক্রিয়", color = Emerald400,
@@ -1658,12 +1696,12 @@ private fun AccountsScreen(
                                 TextButton(onClick = {
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
                                         android.net.Uri.parse(url))) }
-                                }) { Text("Balance / ব্যালেন্স") }
+                                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Balance / ব্যালেন্স") }
                             }
-                            TextButton(onClick = { onReconnect(account) }) {
+                            TextButton(onClick = { onReconnect(account) }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text("Reconnect / আবার সংযোগ")
                             }
-                            TextButton(onClick = { onDelete(account.id) }) {
+                            TextButton(onClick = { onDelete(account.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text("Delete / মুছুন", color = Red500)
                             }
                         }
