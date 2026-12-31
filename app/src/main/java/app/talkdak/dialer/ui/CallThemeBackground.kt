@@ -27,19 +27,23 @@ import kotlin.math.sin
  * circles/rings, no blur, no images. Elder mode or Minimal Dark renders
  * a single still frame (no infinite transition running at all).
  */
+/** Infinite phase in its own composable scope (conditional call safe). */
+@Composable
+private fun callThemePhase(): Float {
+    val transition = rememberInfiniteTransition(label = "callTheme")
+    val v by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(9000, easing = LinearEasing), RepeatMode.Restart),
+        label = "callThemePhase")
+    return v
+}
+
 @Composable
 fun CallThemeBackground(theme: CallTheme, elder: Boolean, content: @Composable () -> Unit) {
     // Motion policy caps the backdrop too: reduced/off/floor = still frame.
     val motion = theme.animated && !elder && LocalMotionPolicy.current.infiniteAllowed
-    val t: Float = if (motion) {
-        val transition = rememberInfiniteTransition(label = "callTheme")
-        val v by transition.animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                tween(9000, easing = LinearEasing), RepeatMode.Restart),
-            label = "callThemePhase")
-        v
-    } else 0.25f
+    val t: Float = if (motion) callThemePhase() else 0.25f
     val phase = t * 2f * PI.toFloat()
 
     val base = when (theme) {

@@ -695,6 +695,7 @@ private fun TalkDakApp(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(
     lang: String, elder: Boolean, light: Boolean, onLight: (Boolean) -> Unit, isDefaultDialer: Boolean,

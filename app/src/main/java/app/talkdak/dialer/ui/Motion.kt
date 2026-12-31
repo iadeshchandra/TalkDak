@@ -57,8 +57,7 @@ fun rememberMotionPolicy(mode: MotionMode, elder: Boolean): MotionPolicy {
 @Composable
 fun Modifier.itemEntrance(index: Int): Modifier {
     val policy = LocalMotionPolicy.current
-    if (policy.tier == MotionTier.OFF) return this
-    var shown by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(policy.tier == MotionTier.OFF) }
     LaunchedEffect(Unit) { shown = true }
     val delay = if (policy.tier == MotionTier.FULL)
         policy.staggerMs * index.coerceIn(0, 8) else 0

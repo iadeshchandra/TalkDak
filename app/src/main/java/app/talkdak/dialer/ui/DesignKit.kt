@@ -87,12 +87,8 @@ fun TDMark(size: Dp = 96.dp, modifier: Modifier = Modifier) {
 fun PulseDot(color: Color = Emerald400, size: Dp = 10.dp) {
     // Looping pulse only on the full motion tier; floor/elder/reduced
     // phones get the still dot (same meaning, no battery cost).
-    val scale = if (LocalMotionPolicy.current.infiniteAllowed) {
-        val t = rememberInfiniteTransition(label = "pulse")
-        val v by t.animateFloat(1f, 1.7f,
-            infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "s")
-        v
-    } else 1.35f
+    val scale = if (LocalMotionPolicy.current.infiniteAllowed)
+        infiniteScale(1f, 1.7f, 900, "pulse") else 1.35f
     Box(Modifier.size(size * 2), contentAlignment = Alignment.Center) {
         Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape).background(color.copy(alpha = 0.35f)))
@@ -118,12 +114,8 @@ fun AvatarInitial(name: String, size: Dp = 52.dp, ring: Boolean = false) {
     val initial = name.trim().firstOrNull()?.uppercase() ?: "?"
     val style = talkDakAvatarStyle
     val shape = if (style == AvatarStyle.SQUARE) RoundedCornerShape(size * 0.3f) else CircleShape
-    val ringScale = if (ring && LocalMotionPolicy.current.infiniteAllowed) {
-        val t = rememberInfiniteTransition(label = "ring")
-        val v by t.animateFloat(1f, 1.25f,
-            infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "r")
-        v
-    } else 1.12f
+    val ringScale = if (ring && LocalMotionPolicy.current.infiniteAllowed)
+        infiniteScale(1f, 1.25f, 1100, "ring") else 1.12f
     Box(Modifier.size(size * 1.4f), contentAlignment = Alignment.Center) {
         if (ring) Box(Modifier.size(size).graphicsLayer { scaleX = ringScale; scaleY = ringScale }
             .clip(shape).background(Emerald400.copy(alpha = 0.25f)))
@@ -170,14 +162,25 @@ fun EmptyState(title: String, body: String) {
     }
 }
 
+/** Looping scale in its own composable scope: callers may invoke it
+ *  conditionally (full motion tier only) without conditional remember. */
+@Composable
+private fun infiniteScale(from: Float, to: Float, ms: Int, label: String): Float {
+    val t = rememberInfiniteTransition(label = label)
+    val v by t.animateFloat(from, to,
+        infiniteRepeatable(tween(ms, easing = LinearEasing), RepeatMode.Reverse),
+        label = label)
+    return v
+}
+
 /** Press-scale feedback for premium keys/buttons. */
 @Composable
 fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     val policy = LocalMotionPolicy.current
-    if (!policy.enabled) return this
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (pressed) policy.pressScale else 1f, tween(policy.pressMs), label = "press")
+        if (pressed && policy.enabled) policy.pressScale else 1f,
+        tween(policy.pressMs), label = "press")
     return this.graphicsLayer { scaleX = scale; scaleY = scale }
 }
 

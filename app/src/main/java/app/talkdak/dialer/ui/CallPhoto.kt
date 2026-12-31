@@ -19,10 +19,9 @@ import androidx.compose.ui.platform.LocalContext
  *  image, never uploaded anywhere. Bad/revoked URI = theme backdrop. */
 @Composable
 fun CallPhotoBackdrop(uriString: String) {
-    if (uriString.isBlank()) return
     val context = LocalContext.current
     val bitmap = remember(uriString) {
-        runCatching {
+        if (uriString.isBlank()) null else runCatching {
             val uri = Uri.parse(uriString)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use {
