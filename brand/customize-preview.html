@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TalkDak টকডাক, Make it yours</title>
+<style>
+:root{--accent:#34d399;--bg:#020617;--card:#0b1226;--ink:#f8fafc;--mut:#94a3b8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+font-family:Inter,system-ui,sans-serif;padding:24px}
+h1{font-size:28px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 20px}
+.wrap{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:320px;border:1px solid #1e293b;border-radius:36px;padding:20px;background:#050b1d;
+box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.id{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:16px;padding:12px}
+.av{width:48px;height:48px;display:grid;place-items:center;font-weight:800;color:var(--accent);
+background:#131c38;border-radius:50%;font-size:20px;transition:.25s}
+.av.gradient{background:linear-gradient(135deg,var(--accent),#131c38);color:#020617}
+.av.ring{background:#0b1226;border:3px solid var(--accent)}
+.av.square{border-radius:14px}
+.num{font-size:34px;font-weight:800;text-align:center;margin:16px 0 4px}
+.pill{display:inline-block;background:color-mix(in srgb,var(--accent) 18%,transparent);
+color:var(--accent);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700}
+.center{text-align:center}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 6px}
+.key{height:68px;display:grid;place-items:center;font-size:26px;font-weight:700;
+background:#131c38;border-radius:50%;cursor:pointer;transition:.2s;user-select:none}
+.key:active{transform:scale(.92)}
+.keys.round .key{border-radius:22px;background:#0b1226;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.keys.glass .key{border-radius:34px;background:rgba(255,255,255,.08);
+border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);backdrop-filter:blur(6px)}
+.call{display:block;width:200px;margin:8px auto;height:62px;border:0;border-radius:999px;
+background:var(--accent);color:#020617;font-size:20px;font-weight:800;cursor:pointer}
+.tabs{display:flex;justify-content:space-around;border-top:1px solid #1e293b;padding-top:12px;
+color:var(--mut);font-size:12px}
+.tabs b{color:var(--accent)}
+.panel{max-width:420px}.panel h2{font-size:15px;text-transform:uppercase;letter-spacing:.08em;
+color:var(--accent);margin:22px 0 10px}
+.sw{display:flex;gap:12px}.sw button{width:48px;height:48px;border-radius:50%;border:2px solid transparent;
+cursor:pointer;color:#020617;font-weight:800}
+.sw button.on{border-color:#fff}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button{min-height:48px;padding:0 16px;border-radius:999px;border:1px solid #334155;
+background:transparent;color:var(--ink);cursor:pointer;font-size:15px}
+.chips button.on{background:var(--accent);color:#020617;border-color:var(--accent);font-weight:700}
+.note{color:var(--mut);line-height:1.55}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<h1>Make it yours <span style="color:var(--accent)">নিজের মতো সাজান</span></h1>
+<p class="sub">Tap everything. This is exactly what Settings offers in the app.</p>
+<div class="wrap">
+<div class="phone">
+ <div class="id"><div class="av" id="av">B</div><div><b>Bangla Call · 09649</b>
+ <div style="color:var(--mut);font-size:13px">Calls go from this account</div></div>
+ <span class="pill">● Online</span></div>
+ <div class="num" id="num">Number</div><div class="center"><span class="pill">Encrypted</span></div>
+ <div class="keys" id="keys"></div>
+ <button class="call">☎ Call</button>
+ <div class="tabs" id="tabs"></div>
+</div>
+<div class="panel">
+ <h2>Accent colour · রঙ</h2><div class="sw" id="sw"></div>
+ <h2>Dialpad style · ডায়ালপ্যাড</h2><div class="chips" id="dial"></div>
+ <h2>Avatar style · অ্যাভাটার</h2><div class="chips" id="avatar"></div>
+ <h2>Home tab order · ট্যাবের ক্রম</h2><div class="chips" id="order"></div>
+ <h2>Your photo behind calls</h2>
+ <p class="note">Choose any photo in Settings. It stays only on this phone,
+ never sent anywhere, shown behind incoming and in-call screens with a
+ readable dark layer. Remove it any time. Elder mode keeps every choice,
+ stops motion.</p>
+</div></div>
+<script>
+const accents=[["Emerald","#34d399"],["Ocean","#38bdf8"],["Violet","#a78bfa"],
+["Sunset","#fb923c"],["Rose","#fb7185"]];
+const sw=document.getElementById('sw');
+accents.forEach(([n,c],i)=>{const b=document.createElement('button');b.style.background=c;
+b.title=n;b.setAttribute('aria-label',n);if(!i){b.className='on';b.textContent='✓'}
+b.onclick=()=>{document.documentElement.style.setProperty('--accent',c);
+[...sw.children].forEach(x=>{x.className='';x.textContent=''});b.className='on';b.textContent='✓'};
+sw.appendChild(b)});
+function chips(id,items,fn){const el=document.getElementById(id);
+items.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;
+if(!i)b.className='on';b.onclick=()=>{[...el.children].forEach(x=>x.className='');
+b.className='on';fn(n)};el.appendChild(b)})}
+const keys=document.getElementById('keys'),num=document.getElementById('num');let typed='';
+"123456789*0#".split('').forEach(k=>{const d=document.createElement('div');
+d.className='key';d.textContent=k;d.onclick=()=>{typed+=k;num.textContent=typed};keys.appendChild(d)});
+chips('dial',["Classic","Round","Glass"],n=>keys.className='keys '+n.toLowerCase());
+chips('avatar',["Classic","Gradient","Ring","Square"],
+n=>document.getElementById('av').className='av '+n.toLowerCase());
+const orders={"Classic":["Dial","Contacts","Log","Accounts","Settings"],
+"Calls first":["Log","Dial","Contacts","Accounts","Settings"],
+"People first":["Contacts","Dial","Log","Accounts","Settings"],
+"Accounts first":["Accounts","Dial","Log","Contacts","Settings"]};
+function tabs(o){document.getElementById('tabs').innerHTML=
+orders[o].map((t,i)=>i===orders[o].indexOf('Dial')?`<b>${t}</b>`:`<span>${t}</span>`).join('')}
+tabs('Classic');chips('order',Object.keys(orders),tabs);
+</script></body></html>

@@ -32,6 +32,9 @@ import org.linphone.core.TransportType
 class LinphoneSipEngine(private val context: Context) : SipEngine {
     private var core: Core? = null
     private var listener: SipEngineListener? = null
+    private val extraListeners = mutableSetOf<SipEngineListener>()
+    private var lastRefreshMs = 0L
+    private var refreshAttempt = 0
     private val main = Handler(Looper.getMainLooper())
 
     private val configs = linkedMapOf<String, SipAccountConfig>()
@@ -43,6 +46,10 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     private var networkKind = NetworkKind.UNKNOWN
 
     override fun setListener(listener: SipEngineListener?) { this.listener = listener }
+    override fun addListener(listener: SipEngineListener) { extraListeners += listener }
+    override fun removeListener(listener: SipEngineListener) { extraListeners -= listener }
+    private fun allListeners(): List<SipEngineListener> =
+        listOfNotNull(listener) + extraListeners
 
     private val coreListener = object : CoreListenerStub() {
         override fun onAccountRegistrationStateChanged(
@@ -169,6 +176,7 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
             else -> TransportType.Udp // UI shows amber warning before this path
         }
         params.isRegisterEnabled = true
+        runCatching { params.expires = 900 }
         val account = c.createAccount(params)
         // AccountListener wiring (per-account callback) in addition to core.
         account.addListener(object : AccountListenerStub() {
@@ -183,7 +191,7 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
                 mwi: org.linphone.core.MessageWaitingIndication,
             ) {
                 val count = runCatching { mwi.nbNew }.getOrDefault(0)
-                main.post { listener?.onVoicemail(config.id, count) }
+                main.post { allListeners().forEach { it.onVoicemail(config.id, count) } }
             }
         })
         c.addAccount(account)
@@ -192,7 +200,28 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
         // State stays REGISTERING until SDK says Ok/Failed. Never fake ONLINE.
     }
 
+    override fun onNetworkChanged(reachable: Boolean) {
+        val c = core ?: return
+        // Linphone docs: setNetworkReachable(true) triggers registration
+        // for all accounts and disables its own auto-detection, so the
+        // Application network callback must report every change.
+        runCatching { c.setNetworkReachable(reachable) }
+        if (!reachable) return
+        val now = System.currentTimeMillis()
+        if (!RingReliability.shouldRefresh(lastRefreshMs, now)) return
+        lastRefreshMs = now
+        networkKind = NetworkQuality.detect(context)
+        applyQuality(c)
+        runCatching { c.refreshRegisters() }
+        // Accounts that never came up (or died with the old network)
+        // get one clean reconnect; ONLINE still only from SDK Ok.
+        val stale = configs.values.filter { cfg ->
+            accounts[cfg.id] == null }
+        stale.forEach { connectAccount(it) }
+    }
+
     override fun disconnectAccount(accountId: String) {
+        configs.remove(accountId)
         val c = core ?: return
         accounts.remove(accountId)?.let { c.removeAccount(it) }
         emit(ConnectResult(accountId, RegistrationState.IDLE,
@@ -453,11 +482,12 @@ class LinphoneSipEngine(private val context: Context) : SipEngine {
     }
 
     private fun emit(result: ConnectResult) {
-        main.post { listener?.onRegistration(result) }
+        if (result.state == RegistrationState.ONLINE) refreshAttempt = 0
+        main.post { allListeners().forEach { it.onRegistration(result) } }
     }
 
     private fun emitCall() {
         val snapshot = currentCallState
-        main.post { listener?.onCallState(snapshot) }
+        main.post { allListeners().forEach { it.onCallState(snapshot) } }
     }
 }

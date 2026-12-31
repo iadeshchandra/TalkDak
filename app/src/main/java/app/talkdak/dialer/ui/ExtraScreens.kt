@@ -3,6 +3,7 @@ package app.talkdak.dialer.ui
 import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -117,11 +119,11 @@ fun ContactsScreen(
                     L.t(lang, "নাম বা নম্বর দিয়ে খুঁজুন।", "Search by name or number."))
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(shown) { contact ->
+                itemsIndexed(shown, key = { _, c -> c.number + c.name }) { index, contact ->
                     val remembered = RouteMemory.recall(routeMemory, contact.number)
                     Surface(onClick = { chooserFor = contact },
                         shape = RoundedCornerShape(16.dp), color = Navy900,
-                        modifier = Modifier.fillMaxWidth()) {
+                        modifier = Modifier.fillMaxWidth().itemEntrance(index)) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             AvatarInitial(contact.name, 50.dp)
                             Spacer(Modifier.width(12.dp))
@@ -224,6 +226,26 @@ fun DiagnosticsScreen(
         btGranted = ok; if (ok) refresh++
     }
     val oem = Build.MANUFACTURER.lowercase()
+    val notifOk = remember(refresh) {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm?.areNotificationsEnabled() == true &&
+            (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED)
+    }
+    val fullScreenOk = remember(refresh) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            context.getSystemService(android.app.NotificationManager::class.java)
+                ?.canUseFullScreenIntent() == true
+        } else true
+    }
+    val ringIssues = RingReliability.issues(
+        hasAccount = accounts.isNotEmpty(),
+        anyOnline = regStates.values.any { it.state == RegistrationState.ONLINE },
+        notificationsAllowed = notifOk,
+        fullScreenAllowed = fullScreenOk,
+        batteryExempt = batteryOk,
+        networkOnline = networkLabel(context) != "No internet / ইন্টারনেট নেই")
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         ScreenHeader(L.t(lang, "সমস্যা নির্ণয়", "Diagnostics"), onBack)
@@ -241,6 +263,70 @@ fun DiagnosticsScreen(
                                 RegistrationState.FAILED -> Red500
                                 else -> Amber400
                             })
+                    }
+                }
+            }
+            item {
+                DiagCard(L.t(lang, "স্ক্রিন বন্ধ থাকলে কল বাজবে তো?",
+                    "Will it ring with the screen off?")) {
+                    if (ringIssues.isEmpty()) {
+                        Text(L.t(lang,
+                            "✓ সব ঠিক আছে। TalkDak নিবন্ধিত থাকে, স্ক্রিন বন্ধ থাকলেও কল বাজা উচিত।",
+                            "✓ All ready. TalkDak stays registered, calls should ring with the screen off."),
+                            color = Emerald400)
+                    } else {
+                        ringIssues.forEach { issue ->
+                            Text("⚠ " + when (issue) {
+                                RingReliability.Issue.NO_ACCOUNT -> L.t(lang,
+                                    "কোনো SIP অ্যাকাউন্ট যোগ করা নেই।",
+                                    "No SIP account added yet.")
+                                RingReliability.Issue.NOT_ONLINE -> L.t(lang,
+                                    "অ্যাকাউন্ট অনলাইন নয়, নিচে কারণ দেখুন।",
+                                    "Account is not online, see the reason below.")
+                                RingReliability.Issue.NO_NETWORK -> L.t(lang,
+                                    "ইন্টারনেট নেই।",
+                                    "No internet connection.")
+                                RingReliability.Issue.NOTIFICATIONS_OFF -> L.t(lang,
+                                    "নোটিফিকেশন বন্ধ, ইনকামিং কল দেখা যাবে না। সেটিংসে TalkDak-এর নোটিফিকেশন চালু করুন।",
+                                    "Notifications are off, incoming calls cannot show. Allow TalkDak notifications in Settings.")
+                                RingReliability.Issue.FULL_SCREEN_OFF -> L.t(lang,
+                                    "পূর্ণ-স্ক্রিন কলের অনুমতি বন্ধ। নিচের বোতামে চালু করুন।",
+                                    "Full-screen call permission is off. Turn it on with the button below.")
+                                RingReliability.Issue.BATTERY_RESTRICTED -> L.t(lang,
+                                    "ব্যাটারি সীমা চালু আছে, নিচের ব্যাটারি অংশ দেখুন।",
+                                    "Battery restriction is on, see the battery section below.")
+                            }, color = Amber400)
+                        }
+                        if (!fullScreenOk && Build.VERSION.SDK_INT >= 34) {
+                            Button(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(
+                                        android.provider.Settings
+                                            .ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                        android.net.Uri.parse(
+                                            "package:" + context.packageName))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                                Text(L.t(lang, "পূর্ণ-স্ক্রিন কল চালু করুন",
+                                    "Allow full-screen calls"))
+                            }
+                        }
+                        if (!notifOk) {
+                            Button(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(
+                                        android.provider.Settings
+                                            .ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(android.provider.Settings
+                                            .EXTRA_APP_PACKAGE, context.packageName)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                                Text(L.t(lang, "নোটিফিকেশন চালু করুন",
+                                    "Allow notifications"))
+                            }
+                        }
                     }
                 }
             }

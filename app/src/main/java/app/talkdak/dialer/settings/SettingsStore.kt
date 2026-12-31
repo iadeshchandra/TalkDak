@@ -6,6 +6,11 @@ import app.talkdak.dialer.core.RouteMemory
 import app.talkdak.dialer.core.Favourite
 import app.talkdak.dialer.core.CallTheme
 import app.talkdak.dialer.core.QualityMode
+import app.talkdak.dialer.core.AccentTheme
+import app.talkdak.dialer.core.AvatarStyle
+import app.talkdak.dialer.core.DialpadStyle
+import app.talkdak.dialer.core.HomeTabOrder
+import app.talkdak.dialer.core.MotionMode
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,6 +58,34 @@ class SettingsStore(context: Context) {
     var callTheme: CallTheme
         get() = CallTheme.fromStorage(prefs.getString("call_theme", null))
         set(v) { prefs.edit().putString("call_theme", v.name).apply() }
+
+    var accentTheme: AccentTheme
+        get() = AccentTheme.fromStorage(prefs.getString("accent_theme", null))
+        set(v) { prefs.edit().putString("accent_theme", v.name).apply() }
+
+    var dialpadStyle: DialpadStyle
+        get() = DialpadStyle.fromStorage(prefs.getString("dialpad_style", null))
+        set(v) { prefs.edit().putString("dialpad_style", v.name).apply() }
+
+    var avatarStyle: AvatarStyle
+        get() = AvatarStyle.fromStorage(prefs.getString("avatar_style", null))
+        set(v) { prefs.edit().putString("avatar_style", v.name).apply() }
+
+    var homeTabOrder: HomeTabOrder
+        get() = HomeTabOrder.fromStorage(prefs.getString("home_tab_order", null))
+        set(v) { prefs.edit().putString("home_tab_order", v.name).apply() }
+
+    /** Call background photo: content URI only, image stays on this phone,
+     *  never uploaded (there is no server). Empty = theme backdrop. */
+    /** Micro-transitions: Auto (phone decides) / Full / Reduced / Off.
+     *  Elder + system reduced-motion + 2GB floor still cap it. */
+    var motionMode: MotionMode
+        get() = MotionMode.fromStorage(prefs.getString("motion_mode", null))
+        set(v) { prefs.edit().putString("motion_mode", v.name).apply() }
+
+    var callPhotoUri: String
+        get() = prefs.getString("call_photo_uri", "") ?: ""
+        set(v) { prefs.edit().putString("call_photo_uri", v).apply() }
 
     var recordingEnabled: Boolean
         get() = prefs.getBoolean("recording_enabled", false)

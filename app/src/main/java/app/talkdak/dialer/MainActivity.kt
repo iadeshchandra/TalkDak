@@ -19,12 +19,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -35,6 +41,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -81,8 +88,9 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true); setTurnScreenOn(true)
         }
-        engine = LinphoneSipEngine(this)
-        engine.start()
+        // Engine lives in TalkDakApplication: activity death must not
+        // kill SIP registration or screen-off incoming stops ringing.
+        engine = (application as TalkDakApplication).engine
         val initialProvisioning = intent?.dataString?.let { ProvisioningParser.parse(it) }
         val initialNumber = intent?.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart
         setContent { TalkDakTheme { TalkDakApp(engine, initialProvisioning, initialNumber) } }
@@ -100,13 +108,13 @@ class MainActivity : ComponentActivity() {
         setContent { TalkDakTheme { TalkDakApp(engine, prov, number) } }
     }
 
-    override fun onDestroy() { engine.stop(); super.onDestroy() }
+    // No engine.stop() here on purpose: registration outlives the UI.
 }
 
 /** Full-screen incoming notification (USE_FULL_SCREEN_INTENT).
  *  TODO(device-proof): OEM behaviour varies; per-OEM guidance owed. */
 object IncomingCallNotifier {
-    private const val CHANNEL = "incoming_calls"
+    private const val CHANNEL = "incoming_calls_v2"
     private const val ID = 1001
 
     fun show(context: Context, caller: String, accountLabel: String,
@@ -114,8 +122,27 @@ object IncomingCallNotifier {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Incoming calls / ইনকামিং কল",
-                NotificationManager.IMPORTANCE_HIGH)
+                NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Incoming SIP calls, full screen over the lock screen"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 400, 200, 400)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                val sound = if (ringtoneUri.isNotBlank()) Uri.parse(ringtoneUri)
+                    else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                runCatching {
+                    setSound(sound, android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build())
+                }
+            }
         )
+        // Brief wake lock so the ring survives doze long enough to show.
+        runCatching {
+            val pm = context.getSystemService(android.os.PowerManager::class.java)
+            pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                "TalkDak:incoming")?.acquire(15_000L)
+        }
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("incoming", true)
@@ -124,6 +151,11 @@ object IncomingCallNotifier {
             context, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        fun actionPending(action: String, code: Int): PendingIntent =
+            PendingIntent.getBroadcast(
+                context, code,
+                Intent(context, IncomingActionReceiver::class.java).setAction(action),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle("Incoming call / ইনকামিং কল")
@@ -133,9 +165,13 @@ object IncomingCallNotifier {
             .setFullScreenIntent(pending, true)
             .setContentIntent(pending)
             .setOngoing(true)
-            .apply {
-                if (ringtoneUri.isNotBlank()) runCatching { setSound(Uri.parse(ringtoneUri)) }
-            }
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVibrate(longArrayOf(0, 400, 200, 400))
+            .setTimeoutAfter(60_000L)
+            .addAction(android.R.drawable.sym_call_outgoing, "Answer / ধরুন",
+                actionPending(IncomingActionReceiver.ACTION_ANSWER, 1))
+            .addAction(android.R.drawable.sym_call_missed, "Decline / কাটুন",
+                actionPending(IncomingActionReceiver.ACTION_DECLINE, 2))
             .build()
         runCatching { nm.notify(ID, notification) }
     }
@@ -184,6 +220,12 @@ private fun TalkDakApp(
     var callWaiting by remember { mutableStateOf(settings.callWaiting) }
     var qualityMode by remember { mutableStateOf(settings.qualityMode) }
     var callTheme by remember { mutableStateOf(settings.callTheme) }
+    var accentTheme by remember { mutableStateOf(settings.accentTheme) }
+    var dialpadStyle by remember { mutableStateOf(settings.dialpadStyle) }
+    var avatarStyle by remember { mutableStateOf(settings.avatarStyle) }
+    var homeTabOrder by remember { mutableStateOf(settings.homeTabOrder) }
+    var callPhotoUri by remember { mutableStateOf(settings.callPhotoUri) }
+    var motionMode by remember { mutableStateOf(settings.motionMode) }
     var networkKind by remember { mutableStateOf(NetworkQuality.detect(context)) }
     var voicemailCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var lastLoggedKey by remember { mutableStateOf("") }
@@ -314,53 +356,15 @@ private fun TalkDakApp(
                 voicemailCounts = voicemailCounts + (accountId to newMessages)
             }
             override fun onCallState(state: CallUiState) {
-                // DND / block list: decline silently, log honestly as blocked.
-                if (state.phase == CallPhase.INCOMING &&
-                    Parity.shouldSilence(state.remoteNumber, settings.dnd,
-                        settings.blockedNumbers())) {
-                    engine.decline()
-                    callLogStore.add(CallLogEntry(
-                        atMs = System.currentTimeMillis(),
-                        remoteNumber = state.remoteNumber,
-                        accountLabel = state.accountLabel, incoming = true,
-                        status = "blocked", durationSec = 0))
-                    logEntries = callLogStore.load()
-                    notice = L.t(lang, "একটি কল নীরব করা হয়েছে (DND/ব্লক)।",
-                        "A call was silenced (DND/blocked).")
-                    return
-                }
+                // Ring guard in TalkDakApplication owns DND/block, the
+                // full-screen notification and the call log, so they work
+                // with no UI alive. Here we only mirror state + routes.
                 val previous = callState
                 callState = state
                 routes = engine.audioRoutes()
-                if (state.phase == CallPhase.INCOMING) {
-                    IncomingCallNotifier.show(context, state.remoteNumber,
-                        state.accountLabel, settings.ringtoneUri)
-                } else {
-                    IncomingCallNotifier.cancel(context)
-                }
                 if ((state.phase == CallPhase.ENDED || state.phase == CallPhase.FAILED) &&
-                    previous.isActive
-                ) {
-                    val key = "${state.startedAtMs}-${state.remoteNumber}"
-                    if (key != lastLoggedKey) {
-                        lastLoggedKey = key
-                        val status = when {
-                            state.phase == CallPhase.FAILED -> "failed"
-                            state.incoming && previous.phase == CallPhase.INCOMING -> "missed"
-                            state.incoming -> "answered"
-                            else -> "outgoing"
-                        }
-                        callLogStore.add(CallLogEntry(
-                            atMs = if (state.startedAtMs > 0) state.startedAtMs
-                                else System.currentTimeMillis(),
-                            remoteNumber = state.remoteNumber,
-                            accountLabel = state.accountLabel,
-                            incoming = state.incoming,
-                            status = status,
-                            durationSec = state.durationSec,
-                        ))
-                        logEntries = callLogStore.load()
-                    }
+                    previous.isActive) {
+                    logEntries = callLogStore.load()
                 }
             }
         })
@@ -369,7 +373,8 @@ private fun TalkDakApp(
                 context, it.remoteNumber, it.atMs, it.callbackAtMs) }
         engine.setCallWaiting(settings.callWaiting)
         engine.setQualityMode(settings.qualityMode, NetworkQuality.detect(context))
-        accounts.forEach { engine.connectAccount(it) }
+        // Accounts are connected once by TalkDakApplication; reconnecting
+        // on every composition would churn registration.
         onDispose { engine.setListener(null) }
     }
 
@@ -380,8 +385,10 @@ private fun TalkDakApp(
         Density(baseDensity.density,
             (baseDensity.fontScale * if (elder) 1.3f else 1f).coerceAtMost(1.75f))
     }
-    CompositionLocalProvider(LocalDensity provides density) {
-    TalkDakTheme(light) {
+    val motionPolicy = rememberMotionPolicy(motionMode, elder)
+    CompositionLocalProvider(LocalDensity provides density,
+        LocalMotionPolicy provides motionPolicy) {
+    TalkDakTheme(light, accentTheme, avatarStyle) {
     Surface(Modifier.fillMaxSize(), color = Navy950) {
         when {
             callState.phase == CallPhase.INCOMING -> IncomingCallScreen(
@@ -394,7 +401,7 @@ private fun TalkDakApp(
                     }
                 },
                 onDecline = { engine.decline() },
-                callTheme = callTheme, elder = elder,
+                callTheme = callTheme, elder = elder, callPhotoUri = callPhotoUri,
             )
             callState.isActive -> InCallScreen(
                 state = callState,
@@ -413,17 +420,35 @@ private fun TalkDakApp(
                 recordingEnabled = settings.recordingEnabled,
                 onStartRecording = { engine.startRecording() },
                 onStopRecording = { engine.stopRecording() },
-                callTheme = callTheme, elder = elder,
+                callTheme = callTheme, elder = elder, callPhotoUri = callPhotoUri,
             )
             else -> Column(Modifier.fillMaxSize()) {
-                if (notice.isNotBlank()) {
+                AnimatedVisibility(visible = notice.isNotBlank(),
+                    enter = fadeIn(tween(motionPolicy.fadeMs)) +
+                        expandVertically(tween(motionPolicy.screenMs)),
+                    exit = fadeOut(tween(motionPolicy.fadeMs)) +
+                        shrinkVertically(tween(motionPolicy.screenMs))) {
                     Text(notice, color = Amber400,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 }
                 Box(Modifier.weight(1f)) {
                 AnimatedContent(targetState = screen, label = "screen",
-                    transitionSpec = { (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 12 })
-                        .togetherWith(fadeOut(tween(150))) }) { currentScreen ->
+                    transitionSpec = {
+                        // Direction follows tab order; reduced = fade only,
+                        // off = instant. Slide is a fraction of width.
+                        val order = homeTabOrder.tabs
+                        val from = order.indexOf(initialState.name)
+                        val to = order.indexOf(targetState.name)
+                        val dir = if (from >= 0 && to >= 0 && to < from) -1 else 1
+                        val frac = motionPolicy.slideFraction
+                        (fadeIn(tween(motionPolicy.fadeMs)) +
+                            slideInHorizontally(tween(motionPolicy.screenMs)) {
+                                (it * frac * dir).toInt() } +
+                            scaleIn(tween(motionPolicy.screenMs), initialScale = 0.985f))
+                            .togetherWith(fadeOut(tween(motionPolicy.fadeMs)) +
+                                slideOutHorizontally(tween(motionPolicy.screenMs)) {
+                                    (-it * frac * dir).toInt() })
+                    }) { currentScreen ->
                 when (currentScreen) {
                 Screen.WELCOME -> WelcomeScreen(lang,
                     onLanguage = { settings.language = it; lang = it },
@@ -438,6 +463,7 @@ private fun TalkDakApp(
                     voicemailNumber = settings.voicemailNumber,
                     voicemailCount = selected?.let { voicemailCounts[it.id] } ?: 0,
                     speedDial = settings.speedDial(),
+                    dialpadStyle = dialpadStyle,
                     networkHint = Quality.networkLabel(networkKind) +
                         if (Quality.isSlow(networkKind)) ", slow, Data-saver helps" else "",
                     onAccounts = { screen = Screen.ACCOUNTS },
@@ -462,6 +488,8 @@ private fun TalkDakApp(
                         selectedId = config.id
                         accountStore.setSelectedId(config.id)
                         engine.connectAccount(config)
+                        SipForegroundService.start(context,
+                            accounts.joinToString(" · ") { it.identityLabel })
                         // Incoming-call setup moment: ask notifications now,
                         // alone, so screen-off ringing can work.
                         if (Build.VERSION.SDK_INT >= 33 &&
@@ -484,6 +512,7 @@ private fun TalkDakApp(
                         accountStore.delete(id)
                         accounts = accountStore.loadAccounts()
                         selectedId = accountStore.selectedId()
+                        if (accounts.isEmpty()) SipForegroundService.stop(context)
                     },
                     onAdd = { startAddAccount() },
                     onBack = { screen = Screen.DIALPAD },
@@ -532,10 +561,18 @@ private fun TalkDakApp(
                     lang = lang, accounts = accounts, regStates = regStates,
                     onBack = { screen = Screen.SETTINGS },
                     onOpenBatterySettings = {
-                        runCatching {
-                            context.startActivity(Intent(
-                                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        // Direct exemption prompt first (one tap), the
+                        // full settings list as fallback.
+                        val direct = Intent(
+                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + context.packageName))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (runCatching { context.startActivity(direct) }.isFailure) {
+                            runCatching {
+                                context.startActivity(Intent(
+                                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
                         }
                     },
                 )
@@ -556,6 +593,8 @@ private fun TalkDakApp(
                         selectedId = accountStore.selectedId()
                         routeMemory = settings.routeMemory()
                         accounts.forEach { engine.connectAccount(it) }
+                        if (accounts.isNotEmpty()) SipForegroundService.start(
+                            context, accounts.joinToString(" · ") { it.identityLabel })
                         notice = L.t(lang, "ব্যাকআপ ফিরিয়ে আনা হয়েছে।", "Backup restored.")
                         screen = Screen.DIALPAD
                     },
@@ -599,6 +638,18 @@ private fun TalkDakApp(
                     onCallTheme = { theme ->
                         settings.callTheme = theme; callTheme = theme
                     },
+                    accentTheme = accentTheme,
+                    onAccentTheme = { settings.accentTheme = it; accentTheme = it },
+                    dialpadStyle = dialpadStyle,
+                    onDialpadStyle = { settings.dialpadStyle = it; dialpadStyle = it },
+                    avatarStyle = avatarStyle,
+                    onAvatarStyle = { settings.avatarStyle = it; avatarStyle = it },
+                    homeTabOrder = homeTabOrder,
+                    onHomeTabOrder = { settings.homeTabOrder = it; homeTabOrder = it },
+                    callPhotoUri = callPhotoUri,
+                    onCallPhotoUri = { settings.callPhotoUri = it; callPhotoUri = it },
+                    motionMode = motionMode,
+                    onMotionMode = { settings.motionMode = it; motionMode = it },
                     onRingtone = { uri, label ->
                         settings.ringtoneUri = uri; settings.ringtoneLabel = label
                     },
@@ -612,13 +663,16 @@ private fun TalkDakApp(
                 }
                 // Bottom navigation: every tab works.
                 NavigationBar(containerColor = Navy900) {
-                    listOf(
-                        Screen.DIALPAD to L.t(lang, "ডায়াল", "Dial"),
-                        Screen.CONTACTS to L.t(lang, "যোগাযোগ", "Contacts"),
-                        Screen.CALLLOG to L.t(lang, "লগ", "Log"),
-                        Screen.ACCOUNTS to L.t(lang, "অ্যাকাউন্ট", "Accounts"),
-                        Screen.SETTINGS to L.t(lang, "সেটিংস", "Settings"),
-                    ).forEach { (target, label) ->
+                    homeTabOrder.tabs.map { name ->
+                        val target = Screen.valueOf(name)
+                        target to when (target) {
+                            Screen.DIALPAD -> L.t(lang, "ডায়াল", "Dial")
+                            Screen.CONTACTS -> L.t(lang, "যোগাযোগ", "Contacts")
+                            Screen.CALLLOG -> L.t(lang, "লগ", "Log")
+                            Screen.ACCOUNTS -> L.t(lang, "অ্যাকাউন্ট", "Accounts")
+                            else -> L.t(lang, "সেটিংস", "Settings")
+                        }
+                    }.forEach { (target, label) ->
                         NavigationBarItem(
                             selected = screen == target,
                             onClick = {
@@ -659,6 +713,18 @@ private fun SettingsScreen(
     onRecordingEnabled: (Boolean) -> Unit = {},
     callTheme: CallTheme = CallTheme.EMERALD_PULSE,
     onCallTheme: (CallTheme) -> Unit = {},
+    accentTheme: AccentTheme = AccentTheme.EMERALD,
+    onAccentTheme: (AccentTheme) -> Unit = {},
+    dialpadStyle: DialpadStyle = DialpadStyle.CLASSIC,
+    onDialpadStyle: (DialpadStyle) -> Unit = {},
+    avatarStyle: AvatarStyle = AvatarStyle.CLASSIC,
+    onAvatarStyle: (AvatarStyle) -> Unit = {},
+    homeTabOrder: HomeTabOrder = HomeTabOrder.CLASSIC,
+    onHomeTabOrder: (HomeTabOrder) -> Unit = {},
+    callPhotoUri: String = "",
+    onCallPhotoUri: (String) -> Unit = {},
+    motionMode: MotionMode = MotionMode.AUTO,
+    onMotionMode: (MotionMode) -> Unit = {},
 ) {
     var blockInput by remember { mutableStateOf("") }
     var vmInput by remember { mutableStateOf(voicemailNumber) }
@@ -672,6 +738,18 @@ private fun SettingsScreen(
                 RingtoneManager.getRingtone(context, uri)?.getTitle(context)
             }.getOrNull() ?: "Custom"
             ringLabel = label; onRingtone(uri.toString(), label)
+        }
+    }
+    // Call photo picker: OpenDocument gives a persistable grant, image
+    // stays on this phone, never uploaded.
+    val photoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            onCallPhotoUri(uri.toString())
         }
     }
     var backupPassword by remember { mutableStateOf("") }
@@ -707,6 +785,22 @@ private fun SettingsScreen(
                             "Dark is the flagship look; light suits bright daylight."), color = Ink400)
                     }
                     Switch(checked = light, onCheckedChange = onLight)
+                }
+            }
+            item {
+                SectionHeader(L.t(lang, "নড়াচড়া (অ্যানিমেশন)", "Motion"))
+                Text(L.t(lang,
+                    "Auto ফোন বুঝে ঠিক করে। বড়দের মোড, কম র‍্যামের ফোন ও ব্যাটারি সেভারে নড়াচড়া নিজে থেকেই কমে যায়।",
+                    "Auto lets the phone decide. Elder mode, low-RAM phones and battery saver calm it automatically."),
+                    color = Ink400)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MotionMode.entries.forEach { mode ->
+                        FilterChip(selected = motionMode == mode,
+                            onClick = { onMotionMode(mode) },
+                            label = { Text(L.t(lang, mode.labelBn(), mode.labelEn())) },
+                            modifier = Modifier.heightIn(min = 48.dp))
+                    }
                 }
             }
             item {
@@ -785,6 +879,86 @@ private fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                }
+
+                SectionHeader(L.t(lang, "নিজের মতো সাজান", "Make it yours"))
+                Text(L.t(lang, "রঙ", "Accent colour"), fontWeight = FontWeight.Bold, color = Ink50)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AccentTheme.entries.forEach { accent ->
+                        Box(Modifier.size(48.dp)
+                            .clip(CircleShape)
+                            .background(androidx.compose.ui.graphics.Color(
+                                if (light) accent.lightArgb else accent.darkArgb))
+                            .border(if (accentTheme == accent) 3.dp else 1.dp,
+                                if (accentTheme == accent) Ink50 else Ink400, CircleShape)
+                            .clickable { onAccentTheme(accent) }
+                            .semantics { contentDescription =
+                                L.t(lang, accent.labelBn(), accent.labelEn()) },
+                            contentAlignment = Alignment.Center) {
+                            if (accentTheme == accent)
+                                Text("✓", color = OnEmerald, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Text(L.t(lang, accentTheme.labelBn(), accentTheme.labelEn()), color = Ink400)
+                Spacer(Modifier.height(10.dp))
+                Text(L.t(lang, "ডায়ালপ্যাড স্টাইল", "Dialpad style"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialpadStyle.entries.forEach { style ->
+                        FilterChip(selected = dialpadStyle == style,
+                            onClick = { onDialpadStyle(style) },
+                            label = { Text(L.t(lang, style.labelBn(), style.labelEn())) },
+                            modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(L.t(lang, "অ্যাভাটার স্টাইল", "Avatar style"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AvatarInitial("T", 44.dp)
+                    AvatarStyle.entries.forEach { style ->
+                        FilterChip(selected = avatarStyle == style,
+                            onClick = { onAvatarStyle(style) },
+                            label = { Text(L.t(lang, style.labelBn(), style.labelEn())) },
+                            modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(L.t(lang, "হোম ট্যাবের ক্রম", "Home tab order"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                HomeTabOrder.entries.chunked(2).forEach { rowOrders ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowOrders.forEach { order ->
+                            FilterChip(selected = homeTabOrder == order,
+                                onClick = { onHomeTabOrder(order) },
+                                label = { Text(L.t(lang, order.labelBn(), order.labelEn())) },
+                                modifier = Modifier.heightIn(min = 48.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(L.t(lang, "কলের পেছনে নিজের ছবি", "Your photo behind calls"),
+                    fontWeight = FontWeight.Bold, color = Ink50)
+                Text(L.t(lang,
+                    "ছবি শুধু এই ফোনেই থাকে, কোথাও পাঠানো হয় না।",
+                    "The photo stays only on this phone, it is never sent anywhere."),
+                    color = Ink400)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { photoLauncher.launch(arrayOf("image/*")) },
+                        modifier = Modifier.height(52.dp)) {
+                        Text(L.t(lang,
+                            if (callPhotoUri.isBlank()) "ছবি বেছে নিন" else "ছবি বদলান",
+                            if (callPhotoUri.isBlank()) "Choose photo" else "Change photo"))
+                    }
+                    if (callPhotoUri.isNotBlank()) {
+                        OutlinedButton(onClick = { onCallPhotoUri("") },
+                            modifier = Modifier.height(52.dp)) {
+                            Text(L.t(lang, "ছবি সরান", "Remove photo"))
+                        }
+                    }
                 }
                 SectionHeader(L.t(lang, "কল নিয়ন্ত্রণ", "Call controls"))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1147,6 +1321,7 @@ private fun DialpadScreen(
     voicemailNumber: String = "",
     voicemailCount: Int = 0,
     speedDial: Map<String, String> = emptyMap(),
+    dialpadStyle: DialpadStyle = DialpadStyle.CLASSIC,
     networkHint: String = "",
     onAccounts: () -> Unit,
     onCall: (String, CallRoute) -> Unit,
@@ -1291,7 +1466,7 @@ private fun DialpadScreen(
         keys.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)) {
                 row.forEach { (k, sub) ->
-                    DialKey(k, sub, keySize, keyFont,
+                    DialKey(k, sub, keySize, keyFont, dialpadStyle,
                         onPress = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             number += k
@@ -1360,10 +1535,23 @@ private fun DialpadScreen(
 @Composable
 private fun DialKey(key: String, sub: String, size: androidx.compose.ui.unit.Dp = 76.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = 30.sp,
+    style: DialpadStyle = DialpadStyle.CLASSIC,
     onPress: () -> Unit, onLongPress: () -> Unit) {
     val source = rememberPressSource()
-    Surface(shape = CircleShape, color = Navy800,
+    val shape = when (style) {
+        DialpadStyle.CLASSIC -> CircleShape
+        DialpadStyle.ROUND -> RoundedCornerShape(size * 0.32f)
+        DialpadStyle.GLASS -> RoundedCornerShape(size * 0.5f)
+    }
+    val fill = when (style) {
+        DialpadStyle.CLASSIC -> Navy800
+        DialpadStyle.ROUND -> Navy900
+        DialpadStyle.GLASS -> Ink50.copy(alpha = 0.10f)
+    }
+    Surface(shape = shape, color = fill,
         modifier = Modifier.size(size).pressScale(source)
+            .then(if (style == DialpadStyle.CLASSIC) Modifier
+                else Modifier.border(1.dp, Emerald400.copy(alpha = 0.45f), shape))
             .combinedClickable(
                 interactionSource = source,
                 indication = null,
@@ -1393,10 +1581,12 @@ private fun CountryScreen(packs: List<CountryPack>, lang: String,
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f)) {
-            items(packs.filter { it.providers.isNotEmpty() }) { p ->
+            itemsIndexed(packs.filter { it.providers.isNotEmpty() },
+                key = { _, p -> p.code }) { index, p ->
                 val empty = p.providers.isEmpty()
                 Button(onClick = { onPick(p) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        .itemEntrance(index),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Ink50)) {
                     Column(Modifier.fillMaxWidth()) {
@@ -1457,9 +1647,10 @@ private fun ProviderScreen(
             }
         } else {
             LazyColumn(Modifier.weight(1f)) {
-                items(providers) { p ->
+                itemsIndexed(providers, key = { _, p -> p.id }) { index, p ->
                     Button(onClick = { onPick(p) },
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            .itemEntrance(index),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Navy800, contentColor = Ink50)) {
                         Column(Modifier.fillMaxWidth()) {
@@ -1689,12 +1880,12 @@ private fun AccountsScreen(
             }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(accounts) { account ->
+            itemsIndexed(accounts, key = { _, a -> a.id }) { index, account ->
                 val state = regStates[account.id]
                 val active = account.id == selectedId
                 Surface(onClick = { onSelect(account.id) },
                     shape = RoundedCornerShape(16.dp), color = Navy900,
-                    modifier = Modifier.fillMaxWidth().semantics {
+                    modifier = Modifier.fillMaxWidth().itemEntrance(index).semantics {
                         contentDescription = "Account ${account.identityLabel}" }) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

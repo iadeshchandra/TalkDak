@@ -65,6 +65,13 @@ interface SipEngineListener {
 /** The only surface UI talks to. Linphone specifics stay behind this. */
 interface SipEngine {
     fun setListener(listener: SipEngineListener?)
+    /** Extra listeners (Application ring guard) beside the UI listener:
+     *  incoming must ring even when no activity/composition exists. */
+    fun addListener(listener: SipEngineListener)
+    fun removeListener(listener: SipEngineListener)
+    /** Network appeared/vanished/changed: re-register honestly instead
+     *  of sitting on a dead registration until the next app open. */
+    fun onNetworkChanged(reachable: Boolean)
     fun start()
     fun stop()
     /** Register one account. ONLINE only from the SDK callback, never faked. */

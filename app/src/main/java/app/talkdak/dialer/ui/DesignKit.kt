@@ -2,12 +2,16 @@ package app.talkdak.dialer.ui
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import app.talkdak.dialer.core.AvatarStyle
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -81,9 +85,14 @@ fun TDMark(size: Dp = 96.dp, modifier: Modifier = Modifier) {
 /** Pulsing live dot, ONLINE only, never decoration on unknown state. */
 @Composable
 fun PulseDot(color: Color = Emerald400, size: Dp = 10.dp) {
-    val t = rememberInfiniteTransition(label = "pulse")
-    val scale by t.animateFloat(1f, 1.7f,
-        infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "s")
+    // Looping pulse only on the full motion tier; floor/elder/reduced
+    // phones get the still dot (same meaning, no battery cost).
+    val scale = if (LocalMotionPolicy.current.infiniteAllowed) {
+        val t = rememberInfiniteTransition(label = "pulse")
+        val v by t.animateFloat(1f, 1.7f,
+            infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "s")
+        v
+    } else 1.35f
     Box(Modifier.size(size * 2), contentAlignment = Alignment.Center) {
         Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape).background(color.copy(alpha = 0.35f)))
@@ -107,16 +116,29 @@ fun StatusPill(text: String, color: Color, pulsing: Boolean = false) {
 @Composable
 fun AvatarInitial(name: String, size: Dp = 52.dp, ring: Boolean = false) {
     val initial = name.trim().firstOrNull()?.uppercase() ?: "?"
-    val t = rememberInfiniteTransition(label = "ring")
-    val ringScale by t.animateFloat(1f, 1.25f,
-        infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "r")
+    val style = talkDakAvatarStyle
+    val shape = if (style == AvatarStyle.SQUARE) RoundedCornerShape(size * 0.3f) else CircleShape
+    val ringScale = if (ring && LocalMotionPolicy.current.infiniteAllowed) {
+        val t = rememberInfiniteTransition(label = "ring")
+        val v by t.animateFloat(1f, 1.25f,
+            infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "r")
+        v
+    } else 1.12f
     Box(Modifier.size(size * 1.4f), contentAlignment = Alignment.Center) {
         if (ring) Box(Modifier.size(size).graphicsLayer { scaleX = ringScale; scaleY = ringScale }
-            .clip(CircleShape).background(Emerald400.copy(alpha = 0.25f)))
-        Box(Modifier.size(size).clip(CircleShape).background(Navy800),
-            contentAlignment = Alignment.Center) {
-            Text(initial, color = Emerald400, fontSize = (size.value * 0.42f).sp,
-                fontWeight = FontWeight.Bold)
+            .clip(shape).background(Emerald400.copy(alpha = 0.25f)))
+        val base = Modifier.size(size).clip(shape)
+        val styled = when (style) {
+            AvatarStyle.GRADIENT -> base.background(
+                Brush.linearGradient(listOf(Emerald400, Navy800)))
+            AvatarStyle.RING -> base.background(Navy900)
+                .border(3.dp, Emerald400, shape)
+            else -> base.background(Navy800)
+        }
+        Box(styled, contentAlignment = Alignment.Center) {
+            Text(initial,
+                color = if (style == AvatarStyle.GRADIENT) OnEmerald else Emerald400,
+                fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -151,8 +173,11 @@ fun EmptyState(title: String, body: String) {
 /** Press-scale feedback for premium keys/buttons. */
 @Composable
 fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
+    val policy = LocalMotionPolicy.current
+    if (!policy.enabled) return this
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, tween(120), label = "press")
+    val scale by animateFloatAsState(
+        if (pressed) policy.pressScale else 1f, tween(policy.pressMs), label = "press")
     return this.graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
@@ -162,8 +187,13 @@ fun rememberPressSource() = remember { MutableInteractionSource() }
 /** Simple drawn nav glyphs, no emoji, no icon dependency. */
 @Composable
 fun NavGlyph(kind: Int, selected: Boolean) {
-    val c = if (selected) Emerald400 else Ink400
-    Canvas(Modifier.size(24.dp)) {
+    val policy = LocalMotionPolicy.current
+    val c by animateColorAsState(
+        if (selected) Emerald400 else Ink400, tween(policy.fadeMs), label = "navColor")
+    val scale by animateFloatAsState(
+        if (selected && policy.enabled) 1.15f else 1f,
+        tween(policy.screenMs), label = "navScale")
+    Canvas(Modifier.size(24.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
         val w = size.width; val h = size.height; val sw = w * 0.09f
         when (kind) {
             0 -> { // dialpad dots

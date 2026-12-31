@@ -29,7 +29,8 @@ import kotlin.math.sin
  */
 @Composable
 fun CallThemeBackground(theme: CallTheme, elder: Boolean, content: @Composable () -> Unit) {
-    val motion = theme.animated && !elder
+    // Motion policy caps the backdrop too: reduced/off/floor = still frame.
+    val motion = theme.animated && !elder && LocalMotionPolicy.current.infiniteAllowed
     val t: Float = if (motion) {
         val transition = rememberInfiniteTransition(label = "callTheme")
         val v by transition.animateFloat(

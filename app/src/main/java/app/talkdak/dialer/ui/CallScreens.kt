@@ -3,6 +3,18 @@ package app.talkdak.dialer.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -60,6 +72,7 @@ fun InCallScreen(
     onStopRecording: () -> Unit = {},
     callTheme: CallTheme = CallTheme.EMERALD_PULSE,
     elder: Boolean = false,
+    callPhotoUri: String = "",
 ) {
     var showKeypad by remember { mutableStateOf(false) }
     var showRoutes by remember { mutableStateOf(false) }
@@ -76,6 +89,7 @@ fun InCallScreen(
     }
 
     CallThemeBackground(callTheme, elder) {
+    CallPhotoBackdrop(callPhotoUri)
     Column(Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(16.dp))
@@ -84,11 +98,31 @@ fun InCallScreen(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         }
         Spacer(Modifier.height(18.dp))
-        AvatarInitial(state.remoteNumber, 96.dp, ring = true)
+        // Connect moment: avatar settles with a spring, status crossfades.
+        // Reduced/off policy = plain swap, no spring.
+        val policy = LocalMotionPolicy.current
+        val avatarScale by animateFloatAsState(
+            if (state.phase == CallPhase.CONNECTED) 1f else 0.92f,
+            if (policy.enabled) spring(dampingRatio = 0.55f, stiffness = 220f)
+            else tween(0), label = "connectScale")
+        Box(Modifier.graphicsLayer { scaleX = avatarScale; scaleY = avatarScale }) {
+            AvatarInitial(state.remoteNumber, 96.dp, ring = true)
+        }
         Spacer(Modifier.height(10.dp))
         Text(state.remoteNumber, fontSize = 40.sp, fontWeight = FontWeight.Bold,
             color = Ink50, textAlign = TextAlign.Center)
-        Text(state.plainMessage, color = Ink400, fontSize = 17.sp)
+        AnimatedContent(targetState = state.plainMessage, label = "phase",
+            transitionSpec = {
+                (fadeIn(tween(policy.fadeMs)) +
+                    slideInVertically(tween(policy.screenMs)) { it / 2 })
+                    .togetherWith(fadeOut(tween(policy.fadeMs)))
+            }) { msg -> Text(msg, color = Ink400, fontSize = 17.sp) }
+        AnimatedVisibility(visible = state.phase == CallPhase.CONNECTED,
+            enter = fadeIn(tween(policy.fadeMs)) +
+                scaleIn(tween(policy.screenMs), initialScale = 0.8f),
+            exit = fadeOut(tween(policy.fadeMs))) {
+            StatusPill("✓ Connected / সংযুক্ত", Emerald400)
+        }
         CallTimer(state)
         Spacer(Modifier.height(10.dp))
         StatusPill(
@@ -264,9 +298,11 @@ fun InCallScreen(
 /** Incoming: pulsing avatar, identity, big answer/decline. */
 @Composable
 fun IncomingCallScreen(state: CallUiState, onAnswer: () -> Unit, onDecline: () -> Unit,
-    callTheme: CallTheme = CallTheme.EMERALD_PULSE, elder: Boolean = false) {
+    callTheme: CallTheme = CallTheme.EMERALD_PULSE, elder: Boolean = false,
+    callPhotoUri: String = "") {
     val haptics = LocalHapticFeedback.current
     CallThemeBackground(callTheme, elder) {
+    CallPhotoBackdrop(callPhotoUri)
     Column(Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(40.dp))
@@ -353,10 +389,10 @@ fun CallLogScreen(lang: String = "en", entries: List<CallLogEntry>, onBack: () -
         }
         val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(shown) { e ->
+            itemsIndexed(shown, key = { _, e -> "${e.atMs}-${e.remoteNumber}" }) { index, e ->
                 Surface(onClick = { onCallBack(e.remoteNumber) },
                     shape = RoundedCornerShape(16.dp), color = Navy900,
-                    modifier = Modifier.fillMaxWidth()) {
+                    modifier = Modifier.fillMaxWidth().itemEntrance(index)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         AvatarInitial(e.remoteNumber, 48.dp)
                         Spacer(Modifier.width(12.dp))
